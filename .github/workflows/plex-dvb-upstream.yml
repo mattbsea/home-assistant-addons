@@ -1,0 +1,76 @@
+name: Plex (TV tuner) upstream check
+
+# plex-dvb runs the upstream hassio-addons/app-plex image, so its `version:` must follow the
+# upstream release. This opens a PR when a newer upstream release has published images.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find newer upstream release
+        id: up
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          current=$(yq '.version' plex-dvb/config.yaml)
+          latest=$(gh api repos/hassio-addons/app-plex/releases/latest --jq '.tag_name | ltrimstr("v")')
+          echo "current=${current} latest=${latest}"
+          if [ "${current}" = "${latest}" ] || \
+             [ "$(printf '%s\n%s\n' "${current}" "${latest}" | sort -V | tail -n1)" = "${current}" ]; then
+            echo "Up to date."
+            exit 0
+          fi
+          # The release can be tagged before its images are pushed: require both arches.
+          for arch in amd64 aarch64; do
+            token=$(curl -fsS "https://ghcr.io/token?scope=repository:hassio-addons/plex/${arch}:pull" | jq -r .token)
+            code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${token}" \
+              -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json' \
+              "https://ghcr.io/v2/hassio-addons/plex/${arch}/manifests/${latest}")
+            if [ "${code}" != "200" ]; then
+              echo "Image ${arch}:${latest} not published yet (HTTP ${code}); try again next run."
+              exit 0
+            fi
+          done
+          echo "version=${latest}" >> "$GITHUB_OUTPUT"
+
+      - name: Bump version and open PR
+        if: steps.up.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.up.outputs.version }}
+        run: |
+          set -euo pipefail
+          branch="plex-dvb/upstream-${VERSION}"
+          if git ls-remote --exit-code --heads origin "${branch}" >/dev/null; then
+            echo "Branch ${branch} already exists; PR was already opened."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "${branch}"
+          sed -i "s/^version: .*/version: \"${VERSION}\"/" plex-dvb/config.yaml
+          # Insert the new section above the newest existing "## " heading.
+          awk -v v="${VERSION}" '
+            !done && /^## / {
+              printf "## %s\n\n### Changed\n- Follow upstream hassio-addons/app-plex %s (image `ghcr.io/hassio-addons/plex/{arch}:%s`).\n\n", v, v, v
+              done = 1
+            }
+            { print }
+          ' plex-dvb/CHANGELOG.md > /tmp/changelog.new
+          mv /tmp/changelog.new plex-dvb/CHANGELOG.md
+          git commit -am "plex-dvb ${VERSION}: follow upstream app-plex ${VERSION}"
+          git push -u origin "${branch}"
+          gh pr create --base main --head "${branch}" \
+            --title "plex-dvb ${VERSION}: follow upstream app-plex ${VERSION}" \
+            --body "Upstream [hassio-addons/app-plex ${VERSION}](https://github.com/hassio-addons/app-plex/releases/tag/v${VERSION}) is released and its images are published. Review the upstream release notes, check that the \`devices\`, options and ports in \`plex-dvb/config.yaml\` still match upstream's \`plex/config.yaml\`, then merge."
