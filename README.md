@@ -142,6 +142,14 @@ Features:
 
 [Documentation](food-tracker/DOCS.md)
 
+### Plex Media Server (TV tuner)
+
+The community [Plex app](https://github.com/hassio-addons/app-plex) (MIT, run from its prebuilt image) with the
+USB DVB TV tuner (Hauppauge WinTV-dualHD) passed through for Plex Live TV & DVR. Includes a procedure for
+moving an existing Plex library over from the upstream app.
+
+[Documentation](plex-dvb/DOCS.md)
+
 ## Community Tools
 
 Tools built by the community to enhance Claude Terminal:
