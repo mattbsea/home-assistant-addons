@@ -2,7 +2,7 @@
 
 [Paseo](https://paseo.sh) is a self-hosted control plane for coding agents. This add-on runs the
 official Paseo daemon (the npm packages behind the image `ghcr.io/getpaseo/paseo`) with its
-bundled web UI and adds the **Claude Code**, **Codex** and **OpenCode** CLIs, so you can start and
+bundled web UI and adds the **Claude Code**, **Codex**, **OpenCode** and **Grok** CLIs, so you can start and
 supervise agents from:
 
 - the **Paseo** entry in the Home Assistant sidebar,
@@ -34,7 +34,7 @@ The web UI comes pre-configured for this add-on's daemon:
 
 ## Upgrading Paseo
 
-The Paseo daemon and the three agent CLIs are **not** part of the add-on image. They are installed
+The Paseo daemon and the agent CLIs are **not** part of the add-on image. They are installed
 into the add-on's persistent storage every time it starts, so moving to a new Paseo release is an
 option change rather than a new add-on version — and the add-on's own version only changes when
 something about the add-on itself (a new tool, a fix) does.
@@ -61,8 +61,11 @@ the previously installed version are kept, so that is immediate; anything older 
 from npm.
 
 Paseo's state (workspaces, agent sessions, settings) lives in `/data/home` and is unaffected by any
-of this. Claude Code, Codex and OpenCode follow `auto_update` as well: with it on they move to their
+of this. Claude Code, Codex, OpenCode and Grok follow `auto_update` as well: with it on they move to their
 newest releases on every start, with it off they are installed when missing and then left alone.
+Grok's login and config stay in `~/.grok` across those updates. Grok publishes Linux builds for
+x86_64 and arm64 (this add-on's architectures). On any other architecture the log says Grok was
+skipped and the add-on still starts.
 
 ## Password
 
@@ -115,6 +118,10 @@ persistent storage, so each agent needs to be logged in once:
 - **Codex** — in a Paseo terminal run `codex login --device-auth`, or set `openai_api_key` (the
   add-on runs `codex login --with-api-key` for you on start).
 - **OpenCode** — in a Paseo terminal run `opencode auth login` and pick a provider.
+- **Grok** — needs a SuperGrok or X Premium+ subscription. In a Paseo terminal run
+  `grok login --device-auth` and open the link it prints on a machine with a browser (the add-on
+  terminal has none). For scripts, set `XAI_API_KEY` (from the [xAI console](https://console.x.ai))
+  in the `env_vars` option instead. The login is stored in `~/.grok` (`/data/home/.grok`).
 
 Logins survive restarts and add-on updates.
 
@@ -125,8 +132,8 @@ The image includes `git`, `gh` (GitHub CLI), the OpenSSH client (`ssh`, `scp`, `
 `g++`, `make`, for native npm/pip modules), Node.js, Bun (`bun`/`bunx`), Python 3
 (`python`/`python3`, with `venv` and `pip`), `uv`/`uvx` (other Python versions via
 `uv python install`) and FFmpeg (`ffmpeg`, `ffprobe`). OpenCV for the system Python (`import cv2`,
-with NumPy) is part of the image; the three agent CLIs are installed on start, into the persistent
-home. The system Python is externally managed, so `pip install` only works inside a virtualenv
+with NumPy) is part of the image; the agent CLIs are installed on start, into the persistent
+home (Grok in `~/.grok/bin`, the others under `~/.npm-global`). The system Python is externally managed, so `pip install` only works inside a virtualenv
 (`python -m venv .venv` or `uv venv`); for CLI tools use `uv tool install`. To use the system
 OpenCV from a virtualenv, create it with
 `python -m venv --system-site-packages .venv` (or `uv venv --system-site-packages`); otherwise
@@ -184,7 +191,7 @@ when this option is not empty.
 | Option | Default | Description |
 | --- | --- | --- |
 | `paseo_version` | `latest` | Paseo version or dist-tag to run (see **Upgrading Paseo**). |
-| `auto_update` | `true` | Re-resolve `paseo_version` and the agent CLIs on every start. |
+| `auto_update` | `true` | Re-resolve `paseo_version` and the agent CLIs (including Grok) on every start. |
 | `password` | *(generated)* | Password all clients must use. Empty = generate and save one. |
 | `external_url` | `https://paseo.mbarclay.org` | HTTPS address of the daemon; the sidebar panel frames it. |
 | `hostnames` | `[paseo.mbarclay.org]` | Extra `Host` headers the daemon accepts (DNS-rebinding guard). IPs and `localhost` are always allowed. |
@@ -222,8 +229,8 @@ variable.
 ## Storage
 
 - `/data/home` — Paseo state (`.paseo`), agent logins and config (`.claude`, `.codex`,
-  `.config/opencode`), the agent CLIs (`.npm-global`), the npm download cache (`.npm`) and other
-  caches. Included in add-on backups; treat backups as sensitive.
+  `.config/opencode`, `.grok`), the agent CLIs (`.npm-global`, and Grok's binary under `.grok/bin`),
+  the npm download cache (`.npm`) and other caches. Included in add-on backups; treat backups as sensitive.
 - `/data/paseo-app` — the installed Paseo daemon, one directory per version plus a `current`
   symlink. The current and the previously installed version are kept; older ones are removed on the
   next start.
