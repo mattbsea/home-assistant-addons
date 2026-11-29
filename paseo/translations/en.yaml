@@ -9,8 +9,8 @@ configuration:
     name: Automatic updates
     description: >-
       With a dist-tag, upgrade to the newest published version whenever the add-on starts. Turn
-      this off to keep the version that is installed (and the installed agent CLIs) until you
-      change them yourself.
+      this off to keep the version that is installed (and the installed agent CLIs, including
+      Grok) until you change them yourself.
   apt_packages:
     name: System packages (apt)
     description: >-

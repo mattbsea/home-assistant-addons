@@ -1,7 +1,7 @@
 ---
 name: "Paseo"
-description: "Paseo daemon + web UI: run Claude Code, Codex and OpenCode agents from the browser, sidebar or the Paseo iPhone app"
-version: "1.7.0"
+description: "Paseo daemon + web UI: run Claude Code, Codex, OpenCode and Grok agents from the browser, sidebar or the Paseo iPhone app"
+version: "1.8.0"
 slug: "paseo"
 init: false
 
