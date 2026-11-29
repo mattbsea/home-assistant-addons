@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.0
+
+### Added
+- Grok (xAI Grok Build, the `grok` CLI Paseo drives) is installed on start into the persistent home
+  at `~/.grok/bin/grok`, the same way Claude Code, Codex and OpenCode are. The installer is xAI's
+  own (`https://x.ai/cli/install.sh`); it follows `auto_update` (latest stable when on, leave an
+  existing install alone when off) and a failure is logged without stopping the daemon. Linux
+  x86_64 and arm64 are installed; any other architecture is skipped with a log line. Login and
+  config already in `~/.grok` are left in place. `~/.grok/bin` is on `PATH` for the daemon, agents
+  and login shells. Signing in needs a SuperGrok or X Premium+ subscription; from a Paseo terminal
+  run `grok login --device-auth`.
+
 ## 1.7.0
 
 ### Added
