@@ -8,7 +8,7 @@ ARG BUILD_FROM=ghcr.io/getpaseo/paseo:0.10.1
 FROM ${BUILD_FROM}
 
 LABEL org.opencontainers.image.title="Home Assistant Add-on: Paseo" \
-      org.opencontainers.image.description="Paseo daemon + web UI with Claude Code, Codex and OpenCode" \
+      org.opencontainers.image.description="Paseo daemon + web UI with Claude Code, Codex, OpenCode and Grok" \
       org.opencontainers.image.source="https://github.com/getpaseo/paseo" \
       org.opencontainers.image.licenses="Apache-2.0"
 
@@ -80,7 +80,8 @@ COPY profile.d/paseo-addon.sh /etc/profile.d/paseo-addon.sh
 
 # Claude Code, Codex and OpenCode (the set Paseo drives, same as upstream's
 # docker/Dockerfile.agents.example) are not installed here: install.sh puts their latest releases
-# into the persistent home's npm prefix on every start, so they follow `auto_update` too.
+# into the persistent home's npm prefix on every start, so they follow `auto_update` too. Grok
+# (https://x.ai/cli/install.sh) is installed the same way, into ~/.grok/bin.
 COPY run.sh /run.sh
 COPY install.sh /opt/paseo-addon/install.sh
 COPY apt-install.sh /opt/paseo-addon/apt-install.sh

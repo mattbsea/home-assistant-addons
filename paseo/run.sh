@@ -47,7 +47,7 @@ export PASEO_PASSWORD="${PASSWORD}"
 unset SUPERVISOR_TOKEN
 
 # --- Persistent home -------------------------------------------------------------------------
-# Everything the daemon and the agent CLIs keep (Paseo state, Claude/Codex/OpenCode logins,
+# Everything the daemon and the agent CLIs keep (Paseo state, Claude/Codex/OpenCode/Grok logins,
 # config, caches) lives under /data so it survives restarts and updates.
 export HOME=/data/home
 # gosu doesn't set SHELL, so the daemon (and Paseo terminals) would fall back to dash.
@@ -62,12 +62,14 @@ export XDG_CACHE_HOME="${HOME}/.cache"
 # Tools installed from a Paseo terminal persist when they land in the home directory: curl
 # installers / uv tool / pipx -> ~/.local/bin, cargo install -> ~/.cargo/bin, and npm i -g ->
 # ~/.npm-global (the image's global npm dir is root-owned and rebuilt on every update), and
-# bun add -g -> ~/.bun/bin. Same list as /etc/profile.d/paseo-addon.sh, which covers login shells.
+# bun add -g -> ~/.bun/bin. Grok's installer writes ~/.grok/bin (install.sh). Same list as
+# /etc/profile.d/paseo-addon.sh, which covers login shells (Paseo's provider checks use `sh -lc`).
 export NPM_CONFIG_PREFIX="${HOME}/.npm-global"
-export PATH="${HOME}/.local/bin:${HOME}/.cargo/bin:${HOME}/.bun/bin:${NPM_CONFIG_PREFIX}/bin:${PATH}"
+export PATH="${HOME}/.local/bin:${HOME}/.cargo/bin:${HOME}/.bun/bin:${HOME}/.grok/bin:${NPM_CONFIG_PREFIX}/bin:${PATH}"
 for dir in "${HOME}" "${PASEO_HOME}" "${CLAUDE_CONFIG_DIR}" "${CODEX_HOME}" \
     "${XDG_CONFIG_HOME}" "${XDG_DATA_HOME}" "${XDG_STATE_HOME}" "${XDG_CACHE_HOME}" \
-    "${HOME}/.local/bin" "${HOME}/.cargo/bin" "${HOME}/.bun/bin" "${NPM_CONFIG_PREFIX}/bin"; do
+    "${HOME}/.local/bin" "${HOME}/.cargo/bin" "${HOME}/.bun/bin" "${HOME}/.grok/bin" \
+    "${NPM_CONFIG_PREFIX}/bin"; do
     mkdir -p "${dir}"
 done
 chown -R paseo:paseo "${HOME}"

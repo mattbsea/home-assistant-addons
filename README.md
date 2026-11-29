@@ -103,11 +103,11 @@ ingress — see [Documentation](rustdesk-web/DOCS.md) for the NGINX Proxy Manage
 
 ### Paseo
 
-[Paseo](https://paseo.sh) daemon and web UI — run and supervise Claude Code, Codex and OpenCode
-agents from the Home Assistant sidebar, any browser, or the Paseo iPhone/Android app.
+[Paseo](https://paseo.sh) daemon and web UI — run and supervise Claude Code, Codex, OpenCode and
+Grok agents from the Home Assistant sidebar, any browser, or the Paseo iPhone/Android app.
 
 Features:
-- Official Paseo daemon with the bundled web UI, plus the `claude`, `codex` and `opencode` CLIs
+- Official Paseo daemon with the bundled web UI, plus the `claude`, `codex`, `opencode` and `grok` CLIs
 - Password protected by default: a random password is generated on first start and saved to the
   add-on's Configuration tab
 - Sidebar panel that opens the web UI through your HTTPS reverse proxy
