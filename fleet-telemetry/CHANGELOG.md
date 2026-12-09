@@ -35,8 +35,13 @@
   after `bb7c8a9` and still builds with Go 1.27.0, libsodium 1.0.19 and libzmq 4.3.4 — the recipe
   this Dockerfile already uses. The commits after it (2026-11-30) bump Go to 1.27.4 and those two
   libraries, so they were not taken. `SemiCruiseActive` (280) and `SemiTrailerLatched` (279) are
-  Semi-only and are not requested. The image was not built in this change; the pin is the commit
-  whose proto contains the names. Switch back to a tagged image once a release contains `6689adb`.
+  Semi-only and are not requested. The amd64 image was built on GitHub Actions run
+  [48382268761](https://github.com/mattbsea/home-assistant-addons/actions/runs/48382268761)
+  (`ubuntu-latest`, `BUILD_FROM=ghcr.io/home-assistant/amd64-base-debian:bookworm`): image
+  `sha256:5789c6fb336732da54bf53c90ac9a3c32bfbfddc76eb9251dad50f943a491a61`, 81869280 bytes.
+  With no config the binary exits 2 on `error=load_service_config` (it has no `--version` flag).
+  The binary contains `SelfDrivingSoftwareVersion` and `SemiCruiseActive`. Switch back to a tagged
+  image once a release contains `6689adb`.
 - Version: patch bump, following this changelog (1.0.37 and 1.0.38 shipped new fields and a binary
   pin as a patch).
 
