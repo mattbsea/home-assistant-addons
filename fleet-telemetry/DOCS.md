@@ -153,7 +153,8 @@ config, and the add-on retries it hourly.
 - The log says which fields Tesla rejected (`[sendconfig] Tesla does not know field X yet ...`) and, once
   the send works, how many fields were sent, which were not supported, and the list of fields sent.
 - The dashboard shows a **Not yet supported by Tesla** card listing them, with the firmware note. Their
-  rows stay hidden, as for any field the car has not sent.
+  rows stay hidden, as for any field the car has not sent. `SelfDrivingSoftwareVersion` on firmware
+  older than 2026.44.3 is expected on that card. That is not a fault.
 - They are offered to Tesla again in full **once a day and after an add-on update**, so they turn on by
   themselves when your car's firmware (or Tesla's API) catches up. The fields never trigger a re-send on
   their own: a normal restart does not push the config again.
@@ -204,7 +205,8 @@ Tesla's telemetry has **no "FSD engaged" field**. The Self-driving tile shows wh
 - **Self-driving software** (`SelfDrivingSoftwareVersion`, field 278) — the FSD software version
   string, sampled on change every 300 s. Tesla's proto says this field starts in firmware 2026.44.3,
   so a car on 2026.38.6 may never send it. The row stays hidden until a value arrives, and if Tesla's
-  API answers `Unknown field` the add-on drops just that field.
+  API answers `Unknown field` the add-on drops just that field. On firmware older than 2026.44.3 the
+  field is expected to appear under **Not yet supported by Tesla**. That is not a fault.
 
 Limits, honestly: the counters are requested with `minimum_delta` 1 (Tesla requires at least 1 for
 the self-driving counter), so they only update every whole mile. Detection therefore **lags
