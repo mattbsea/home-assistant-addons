@@ -20,6 +20,7 @@ are dispatched to a **Logger**, **MQTT**, and/or **Google Pub/Sub**.
 - **Tolerates newer fields than your car or Tesla's API knows.** If Tesla answers "Unknown field X" when
   the config is sent, that field is dropped and the rest still goes through; the dashboard lists it
   under "Not yet supported by Tesla" and it is offered again daily and after each update.
+  `SelfDrivingSoftwareVersion` appearing there on firmware older than 2026.44.3 is expected, not a fault.
 - **Built-in setup wizard.** No Configuration page — everything is configured through a guided
   wizard that generates the EC keypair, hosts the public key, registers your Tesla partner
   account, fetches your TLS cert, and configures your vehicle. It writes one local config file

@@ -112,8 +112,8 @@ def test_drop_cap_gives_up_with_a_clear_error():
 
 
 def test_default_cap_covers_a_full_unknown_retry():
-    """The cap has to fit every post-260 field plus the drive-unit fields in one send. A shorter cap
-    gives up and the car keeps its old config, so the fields Tesla does accept never land."""
+    """The cap is how many unknown fields one send drops before it gives up. A shorter cap gives up
+    and the car keeps its old config, so the fields Tesla does accept never land."""
     names = [f"Field{i}" for i in range(sendconfig.MAX_UNKNOWN_DROPS + 5)]
     r = _run(_fake_post(set(names), []), _roster("Soc", *names))
     assert r["ok"] is False and len(r["dropped"]) == sendconfig.MAX_UNKNOWN_DROPS == 20
@@ -135,6 +135,61 @@ def test_new_fields_can_all_be_dropped_and_essentials_cannot():
     assert r["sent_fields"] == ["Location", "Soc"]
     refused = _run(lambda p: (400, '{"error":"Unknown field Location"}'), _roster("Location", *NEW_1_0_43))
     assert refused["ok"] is False and refused["dropped"] == []
+
+
+# Every non-essential roster field whose upstream enum is >= 260. Drive-unit names are older.
+POST_260_ENUM = {
+    "GpsAccuracyMeters": 260,
+    "LifetimeEnergyChargedKwh": 261,
+    "BrickSocMinPercent": 262,
+    "NominalFullPackEnergyKwh": 263,
+    "GradeEstimatePercent": 264,
+    "MaxSpeedToReachDestinationMph": 265,
+    "SoftwareUpdateAvailable": 266,
+    "SoftwareUpdateInProgress": 267,
+    "RemoteStartActive": 268,
+    "AccessoryRail": 272,
+    "PowerTransferStatus": 273,
+    "AutomaticEmergencyBrakingState": 274,
+    "RollingResistanceCoefficient": 275,
+    "LifetimeDcChargeEnergyKwh": 276,
+    "SelfDrivingSoftwareVersion": 278,
+}
+
+# Every other requested field. A newly added name fails until it is classified here or in POST_260_ENUM.
+PRE_260 = frozenset({
+    "ACChargingEnergyIn", "ACChargingPower", "BatteryHeaterOn", "BatteryLevel", "CabinOverheatProtectionMode",
+    "ChargeAmps", "ChargeCurrentRequest", "ChargeCurrentRequestMax", "ChargeLimitSoc", "ChargePortDoorOpen",
+    "ChargePortLatch", "ChargeRateMilePerHour", "ChargerPhases", "ChargerVoltage", "ChargingCableType",
+    "ClimateKeeperMode", "CruiseFollowDistance", "CruiseSetSpeed", "DCChargingEnergyIn", "DCChargingPower",
+    "DefrostMode", "DestinationLocation", "DestinationName", "DetailedChargeState", "DiHeatsinkTF",
+    "DiHeatsinkTR", "DiInverterTF", "DiInverterTR", "DiMotorCurrentF", "DiMotorCurrentR", "DiStatorTempF",
+    "DiStatorTempR", "DiTorqueActualF", "DiTorqueActualR", "DoorState", "EnergyRemaining", "EstBatteryRange",
+    "ExpectedEnergyPercentAtTripArrival", "FastChargerPresent", "FastChargerType", "FdWindow", "FpWindow",
+    "Gear", "GpsHeading", "HvacACEnabled", "HvacFanStatus", "HvacLeftTemperatureRequest", "HvacPower",
+    "HvacRightTemperatureRequest", "IdealBatteryRange", "InsideTemp", "LocatedAtFavorite", "LocatedAtHome",
+    "LocatedAtWork", "Location", "Locked", "MilesSinceReset", "MilesToArrival", "MinutesToArrival",
+    "NotEnoughPowerToHeat", "Odometer", "OutsideTemp", "PackCurrent", "PackVoltage", "PreconditioningEnabled",
+    "RatedRange", "RdWindow", "RearDefrostEnabled", "RouteLastUpdated", "RouteTrafficMinutesDelay",
+    "RpWindow", "SelfDrivingMilesSinceReset", "SentryMode", "Soc", "SoftwareUpdateDownloadPercentComplete",
+    "SoftwareUpdateInstallationPercentComplete", "SoftwareUpdateVersion", "TimeToFullCharge",
+    "TpmsHardWarnings", "TpmsPressureFl", "TpmsPressureFr", "TpmsPressureRl", "TpmsPressureRr",
+    "TpmsSoftWarnings", "VehicleName", "VehicleSpeed", "Version",
+})
+
+
+def test_every_post_260_nonessential_field_fits_the_drop_cap():
+    """Count every non-essential field added after enum 260 against the unknown-field cap."""
+    assert set(POST_260_ENUM) <= set(fields.TELEMETRY_FIELDS)
+    assert not (set(POST_260_ENUM) & fields.ESSENTIAL_FIELDS)
+    assert all(number >= 260 for number in POST_260_ENUM.values())
+    assert len(POST_260_ENUM) <= sendconfig.MAX_UNKNOWN_DROPS
+    assert set(fields.TELEMETRY_FIELDS) - set(POST_260_ENUM) == PRE_260
+    calls = []
+    names = tuple(POST_260_ENUM)
+    r = _run(_fake_post(set(names), calls), _roster("Location", "Soc", *names))
+    assert r["ok"] is True and sorted(r["dropped"]) == sorted(names)
+    assert r["sent_fields"] == ["Location", "Soc"] and len(calls) == len(names) + 1
 
 
 @pytest.mark.parametrize("status,body", [

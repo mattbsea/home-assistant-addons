@@ -35,8 +35,8 @@ def build_request(domain, port, ca_chain, vins, roster=None):
 # HTTP 400 {"response":null,"error":"Unknown field AccessoryRail",...}. Field names are letters + digits.
 _UNKNOWN_FIELD_RE = re.compile(r"unknown\s+field[:\s]+[\"']?([A-Za-z][A-Za-z0-9]*)", re.IGNORECASE)
 # Upper bound on fields dropped within ONE send (so a surprising API can never loop us forever). Each drop
-# is one more POST. 20 covers a full retry that names every post-260 field this roster requests (260-268,
-# 272-276, 278) plus the 2-motor drive-unit fields, if an older Fleet API rejects all of them at once.
+# is one more POST. 20 covers a full retry of every non-essential field this roster added after enum 260
+# (260-268, 272-276, 278). Drive-unit fields use older enum numbers and stay outside this count.
 # ESSENTIAL_FIELDS are never dropped (see post_with_fallback).
 MAX_UNKNOWN_DROPS = 20
 

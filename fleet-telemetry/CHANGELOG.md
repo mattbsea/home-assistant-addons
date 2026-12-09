@@ -9,7 +9,8 @@
   (same cadence as `SoftwareUpdateVersion`). The proto comment says the field is first available in
   firmware **2026.44.3**. A car on 2026.38.6 may not emit it, and Tesla's API may answer
   `Unknown field SelfDrivingSoftwareVersion`. That field is dropped and the rest of the config still
-  goes through. The row stays hidden until a value arrives.
+  goes through. The row stays hidden until a value arrives. On firmware older than 2026.44.3 the
+  dashboard lists the field under **Not yet supported by Tesla**. That is expected, not a fault.
 - Drive-unit fields for a 2-motor car (Model Y front + rear), checked against
   `protos/vehicle_data.proto` on upstream `main`. There is no `DiStatorTempR` in the 135-167 block:
   the rear stator, heatsink and motor current are the original enum entries. Requested:
@@ -23,8 +24,9 @@
 - Dashboard **Drive units** tile: stator, heatsink and inverter temperatures (the car reports °C;
   the existing °C/°F toggle converts them), motor current (A), axle torque (Nm).
 - None of these are in `ESSENTIAL_FIELDS`, so an `Unknown field` answer can drop them and cannot
-  drop the fields TeslaMate needs. The unknown-field budget in one send is now 20 (it was 10), so a
-  full retry can drop every post-260 field plus these drive-unit fields and still deliver the rest.
+  drop the fields TeslaMate needs. The unknown-field budget in one send is 20 (it was 10). That
+  covers every non-essential field this roster added after enum 260 (15 names: 260-268, 272-276,
+  and 278). Drive-unit fields use older enum numbers (15-165), so they are outside that count.
 
 ### Changed — fleet-telemetry binary pinned to upstream commit 6689adb
 - v0.9.5 (2026-09-28) still has no Field enum entry past 271, and the logger names fields via
