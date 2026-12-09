@@ -544,7 +544,8 @@ miles_to_arrival,minutes_to_arrival,traffic_minutes_delay}` (only inside the `ac
 The Fleet Telemetry add-on requests some Tesla telemetry fields that have no equivalent in the Fleet-API
 `vehicle_data` shape TeslaMate parses (§2), so the shim (§2 / `shim_data.assemble`) does **not** emit them
 and TeslaMate never sees them; the golden `vehicle_data` fixture is unchanged by them. They reach the
-dashboard, `/api/state` and the raw Logger / MQTT / Pub/Sub output only. (Added in add-on 1.0.38.)
+dashboard, `/api/state` and the raw Logger / MQTT / Pub/Sub output only. (Added in add-on 1.0.38;
+the self-driving software version and the drive-unit rows in 1.0.43.)
 
 | Telemetry field (proto #) | Unit / values | Where it surfaces |
 |---|---|---|
@@ -556,6 +557,12 @@ dashboard, `/api/state` and the raw Logger / MQTT / Pub/Sub output only. (Added 
 | `LifetimeDcChargeEnergyKwh` (276) | kWh | Dashboard → Battery |
 | `SelfDrivingMilesSinceReset` (259), `MilesSinceReset` (258) | miles; HW4, firmware 2025.44.25.5+; requested with `minimum_delta` ≥ 1 | Dashboard → Self-driving; `/api/state` `self_driving` (`share_pct` since reset, 2 dp; `since_tracking`: baseline, miles gained, `share_pct` since tracking began, 2 dp, `reason`; inferred "in use") |
 | `CruiseSetSpeed` (101), `CruiseFollowDistance` (126) | unit as reported by the car; `FollowDistance1..7` | Dashboard → Self-driving (shared with ordinary adaptive cruise) |
+| `SelfDrivingSoftwareVersion` (278) | string; proto says firmware 2026.44.3 (a 2026.38.6 car may not send it); interval 300 s, no `minimum_delta` | Dashboard → Self-driving |
+| `DiStatorTempF` (149), `DiStatorTempR` (18) | °C; 60 s, `minimum_delta` 1 | Dashboard → Drive units |
+| `DiHeatsinkTF` (138), `DiHeatsinkTR` (15) | °C; 60 s, `minimum_delta` 1 | Dashboard → Drive units |
+| `DiInverterTF` (165), `DiInverterTR` (164) | °C (inverter outlet); 60 s, `minimum_delta` 1 | Dashboard → Drive units |
+| `DiMotorCurrentF` (155), `DiMotorCurrentR` (20) | A; 60 s, `minimum_delta` 1 | Dashboard → Drive units |
+| `DiTorqueActualF` (146), `DiTorqueActualR` (145) | Nm (axle); 30 s, `minimum_delta` 5 | Dashboard → Drive units |
 
 A field Tesla's Fleet API does not know yet (HTTP 400 `Unknown field <Name>`, e.g. `AccessoryRail` on
 firmware 2026.38.5) is dropped from the `fleet_telemetry_config` send, which is repeated without it; the other
@@ -565,5 +572,8 @@ previous config.
 
 `self_driving.since_tracking` (add-on 1.0.40, extended 1.0.42) is derived, not a Tesla field: `baseline` `{sd_miles, total_miles, at, source: record_log|live|reanchor}` (the earliest counter pair the add-on has, persisted per VIN in `/data/shim-state.json` `sd_baselines`), `sd_miles_gained`, `total_miles_gained`, `share_pct` (2 dp, half up; `null` unless gained total ≥ 1 mile and gained self-driving ≤ gained total), `reason` (`null`, `no_baseline`, `missing_counter`, `below_baseline`, `under_1_mile`, `inconsistent`), `reanchor` (`{at, reason, previous_sd_miles, previous_total_miles}` after a confirmed counter reset, else `null`) and `reset_pending` (`true` while a below-baseline reading waits for a confirming second reading; the old baseline stays in use and no negative gain is shown). A `(0, 0)` pair and non-finite/negative values are not readings and never seed or re-anchor the baseline. Neither share is part of the TeslaMate-compatible output.
 
-Semi-only fields (269-271, 277) are not requested. "FSD in use" is an **inference** from
+Semi-only fields (269-271, 277, 279 `SemiTrailerLatched`, 280 `SemiCruiseActive`) are not requested.
+The 3-motor `REL` / `RER` drive-unit names are not requested either. `DiStatorTempR`, `DiHeatsinkTR`
+and `DiMotorCurrentR` are enum entries 18, 15 and 20; the 135-167 block does not repeat them.
+"FSD in use" is an **inference** from
 `SelfDrivingMilesSinceReset` rising within 3 minutes while moving, not a Tesla field (see DOCS.md).

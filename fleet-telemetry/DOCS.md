@@ -132,8 +132,12 @@ support simply don't appear.
 | `RemoteStartActive` (268) | Vehicle → Remote start active | firmware 2026.32+ |
 | `AccessoryRail`, `PowerTransferStatus`, `AutomaticEmergencyBrakingState`, `RollingResistanceCoefficient`, `LifetimeDcChargeEnergyKwh` (272-276) | Vehicle → Accessory rail; Charging → Power transfer; Drive → Emergency braking (AEB) and Rolling resistance; Battery → Lifetime DC fast-charged | firmware 2026.32.300 or 2026.38.6 |
 | `SelfDrivingMilesSinceReset`, `MilesSinceReset` (259, 258) | Self-driving tile | HW4 car, firmware 2025.44.25.5+ |
+| `SelfDrivingSoftwareVersion` (278) | Self-driving → Self-driving software | proto says firmware 2026.44.3; a 2026.38.6 car may not send it |
+| `DiStatorTempF`/`R`, `DiHeatsinkTF`/`TR`, `DiInverterTF`/`TR`, `DiMotorCurrentF`/`R`, `DiTorqueActualF`/`R` | Drive units tile (front and rear) | firmware 2024.26+; 2-motor cars. `REL`/`RER` (3-motor) are not requested |
 
-The Semi-only fields (269-271, 277) are not requested.
+The Semi-only fields (269-271, 277, 279, 280) are not requested. `DiStatorTempR`, `DiHeatsinkTR` and
+`DiMotorCurrentR` are the original enum entries (18, 15, 20). The 135-167 block does not repeat
+those rear names; its rear-left / rear-right names are the 3-motor corners and are not requested.
 
 When the add-on's requested-field list changes (every upgrade that adds fields), it re-sends the
 signed `fleet_telemetry_config` to your car(s) once automatically; there is nothing to click.
@@ -141,7 +145,7 @@ signed `fleet_telemetry_config` to your car(s) once automatically; there is noth
 **Fields Tesla does not accept yet.** Tesla's Fleet API validates the whole config and answers HTTP 400
 `Unknown field <Name>` when a field is newer than the car's firmware (for example `AccessoryRail`,
 272, on firmware 2026.38.5). The add-on then drops that field and sends again, one field at a time (at
-most 10 per send), so the fields Tesla does accept (such as `RemoteStartActive`, and the self-driving
+most 20 per send), so the fields Tesla does accept (such as `RemoteStartActive`, and the self-driving
 counters with their `minimum_delta`) still take effect. Nothing is dropped for any other error (a
 different 400, 401, 403, 5xx, a network problem): such a send is inert, the car keeps its previous
 config, and the add-on retries it hourly.
@@ -197,6 +201,10 @@ Tesla's telemetry has **no "FSD engaged" field**. The Self-driving tile shows wh
 - **Cruise set speed** and **follow distance** (`CruiseSetSpeed`, `CruiseFollowDistance`) — shown for
   context. They are shared with ordinary adaptive cruise / Autopilot, so they do not by themselves
   mean FSD, and the speed is shown in whatever unit the car reports.
+- **Self-driving software** (`SelfDrivingSoftwareVersion`, field 278) — the FSD software version
+  string, sampled on change every 300 s. Tesla's proto says this field starts in firmware 2026.44.3,
+  so a car on 2026.38.6 may never send it. The row stays hidden until a value arrives, and if Tesla's
+  API answers `Unknown field` the add-on drops just that field.
 
 Limits, honestly: the counters are requested with `minimum_delta` 1 (Tesla requires at least 1 for
 the self-driving counter), so they only update every whole mile. Detection therefore **lags
@@ -206,6 +214,22 @@ longer than the window). It only works on HW4 cars with firmware 2025.44.25.5 or
 inference from mileage, not a direct signal. The same values are in `/api/state` (`self_driving`
 object per vehicle, with the new share under `since_tracking`, and the raw fields) and in the raw Logger/MQTT/Pub/Sub output; they are not part
 of the TeslaMate-compatible output because TeslaMate has no matching field.
+
+### Drive units (2-motor)
+
+The Drive units tile is the front and rear motors of a 2-motor car (Model Y):
+
+| Row | Field | Unit |
+|-----|-------|------|
+| Stator temp | `DiStatorTempF`, `DiStatorTempR` | °C (the °F toggle converts it) |
+| Heatsink | `DiHeatsinkTF`, `DiHeatsinkTR` | °C |
+| Inverter | `DiInverterTF`, `DiInverterTR` | °C (inverter outlet temperature) |
+| Motor current | `DiMotorCurrentF`, `DiMotorCurrentR` | A |
+| Torque | `DiTorqueActualF`, `DiTorqueActualR` | Nm, axle torque as reported |
+
+Temps and current are sampled every 60 s and only sent when they move by at least 1 (degree or amp),
+with a 10-minute heartbeat. Torque is sampled every 30 s and only sent when it moves by at least 5 Nm.
+The `REL` / `RER` fields (rear-left and rear-right on a 3-motor car) are not requested.
 
 ---
 

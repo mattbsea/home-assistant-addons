@@ -174,7 +174,8 @@ def test_enum_decoders():
 # --- upstream fields 268, 272-276 + self-driving (changelog 1.0.38) ----------------------------------
 NEW_FIELDS_1_0_38 = ("RemoteStartActive", "AccessoryRail", "PowerTransferStatus",
                      "AutomaticEmergencyBrakingState", "RollingResistanceCoefficient", "LifetimeDcChargeEnergyKwh")
-SEMI_ONLY = ("SemiCruiseSpeedLimitMph", "Cabin12vPortKeepOn", "Cabin48vPortKeepOn", "SemiVehicleMassKg")
+SEMI_ONLY = ("SemiCruiseSpeedLimitMph", "Cabin12vPortKeepOn", "Cabin48vPortKeepOn", "SemiVehicleMassKg",
+             "SemiTrailerLatched", "SemiCruiseActive")
 SELF_DRIVING_FIELDS = ("SelfDrivingMilesSinceReset", "MilesSinceReset")
 
 
@@ -311,3 +312,67 @@ def test_dashboard_lists_new_fields_as_grouped():
     assert "Self-driving share (since reset)" in html and "Self-driving share since tracking began" in html
     assert "sd.since_tracking" in html and "n/a until the car has driven 1 mile" in html
     assert "minimumFractionDigits:2,maximumFractionDigits:2" in html
+
+
+# --- FSD software version + 2-motor drive units (changelog 1.0.43) --------------------------------
+# Names verified against teslamotors/fleet-telemetry protos/vehicle_data.proto on main.
+# Rear stator / heatsink / motor current are the original enum entries (18, 15, 20). The 135-167
+# block has no DiStatorTempR / DiHeatsinkTR / DiMotorCurrentR; those slots are the REL/RER corners.
+FSD_VERSION_FIELD = "SelfDrivingSoftwareVersion"
+DRIVE_UNIT_FIELDS = ("DiStatorTempF", "DiStatorTempR", "DiHeatsinkTF", "DiHeatsinkTR",
+                     "DiInverterTF", "DiInverterTR", "DiMotorCurrentF", "DiMotorCurrentR",
+                     "DiTorqueActualF", "DiTorqueActualR")
+THREE_MOTOR_ONLY = ("DiStatorTempREL", "DiStatorTempRER", "DiHeatsinkTREL", "DiHeatsinkTRER",
+                    "DiInverterTREL", "DiInverterTRER", "DiMotorCurrentREL", "DiMotorCurrentRER",
+                    "DiTorqueActualREL", "DiTorqueActualRER")
+_THERMAL_AND_CURRENT = ("DiStatorTempF", "DiStatorTempR", "DiHeatsinkTF", "DiHeatsinkTR",
+                        "DiInverterTF", "DiInverterTR", "DiMotorCurrentF", "DiMotorCurrentR")
+
+
+def test_fsd_version_and_drive_units_are_requested_and_not_essential():
+    r = fields.TELEMETRY_FIELDS
+    for name in (FSD_VERSION_FIELD,) + DRIVE_UNIT_FIELDS:
+        assert name in r, name
+        assert name in fields.FIELD_GROUPS and name in fields.ALL_FIELDS, name
+        assert name not in fields.ESSENTIAL_FIELDS, name
+        assert fields.FIELD_GROUPS[name] == "Drive & Location", name
+    # string: on change via a slow interval, no numeric minimum_delta
+    ver = r[FSD_VERSION_FIELD]
+    assert ver == {"interval_seconds": 300}
+    for name in _THERMAL_AND_CURRENT:
+        e = r[name]
+        assert e["interval_seconds"] == 60, name
+        assert e["minimum_delta"] == 1 and e["resend_interval_seconds"] == 600, name
+    for name in ("DiTorqueActualF", "DiTorqueActualR"):
+        e = r[name]
+        assert e["interval_seconds"] == 30, name          # modest end of 10-30s, while driving
+        assert e["minimum_delta"] == 5 and e["resend_interval_seconds"] == 600, name
+
+
+def test_three_motor_corners_are_not_requested():
+    for name in THREE_MOTOR_ONLY:
+        assert name not in fields.TELEMETRY_FIELDS, name
+        assert name not in fields.ALL_FIELDS, name
+
+
+def test_drive_unit_minimum_delta_survives_an_interval_override():
+    eff = fields.effective_roster({"DiTorqueActualF": {"enabled": True, "interval_seconds": 60}})
+    assert eff["DiTorqueActualF"]["minimum_delta"] == 5
+    assert eff["DiTorqueActualF"]["interval_seconds"] == 60
+
+
+def test_roster_hash_changes_when_the_1_0_43_fields_are_absent():
+    old = {k: v for k, v in fields.TELEMETRY_FIELDS.items()
+           if k not in (FSD_VERSION_FIELD,) + DRIVE_UNIT_FIELDS}
+    assert fields.telemetry_fields_hash(old) != fields.telemetry_fields_hash()
+
+
+def test_dashboard_groups_the_fsd_version_and_drive_units():
+    import pathlib
+    html = (pathlib.Path(conftest.HERE.parent) / "webapp" / "app" / "web" / "static" / "dashboard.html").read_text()
+    grouped = html.split("const grouped=new Set([", 1)[1].split("]);", 1)[0]
+    for name in (FSD_VERSION_FIELD,) + DRIVE_UNIT_FIELDS:
+        assert f'"{name}"' in grouped, name
+    assert "Self-driving software" in html and "Drive units" in html
+    assert "tc('DiStatorTempF')" in html            # °C, follows the unit toggle
+    assert '"Nm"' in html and ',"A")' in html

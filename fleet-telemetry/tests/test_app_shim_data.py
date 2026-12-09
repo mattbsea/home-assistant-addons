@@ -145,5 +145,11 @@ def test_new_fields_do_not_change_the_teslamate_contract():
         "AutomaticEmergencyBrakingState": "AutomaticEmergencyBrakingStateEnabled",
         "RollingResistanceCoefficient": 0.009, "LifetimeDcChargeEnergyKwh": 812.5,
         "SelfDrivingMilesSinceReset": 12, "MilesSinceReset": 100, "CruiseSetSpeed": 55,
-        "CruiseFollowDistance": "FollowDistance3"}})
+        "CruiseFollowDistance": "FollowDistance3",
+        "SelfDrivingSoftwareVersion": "v15",
+        "DiStatorTempF": 42.5, "DiStatorTempR": 48.0,
+        "DiHeatsinkTF": 40.0, "DiHeatsinkTR": 45.0,
+        "DiInverterTF": 38.0, "DiInverterTR": 41.0,
+        "DiMotorCurrentF": 12.0, "DiMotorCurrentR": 20.0,
+        "DiTorqueActualF": 15.0, "DiTorqueActualR": 80.0}})
     assert shim_data.vehicle_data(store.snapshot(VIN), ts=0, identity=IDENT) == base

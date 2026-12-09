@@ -6,14 +6,17 @@ are dispatched to a **Logger**, **MQTT**, and/or **Google Pub/Sub**.
 
 ## Features
 
-- Runs the official `fleet-telemetry` binary, built from source at upstream commit `18800f77`
-  (v0.9.5 plus one commit; the newest tag lacks fields 272-277), amd64.
+- Runs the official `fleet-telemetry` binary, built from source at upstream commit `6689adb`
+  (2026-11-24, after field 278 `SelfDrivingSoftwareVersion`; the newest tag, v0.9.5, stops at field
+  271), amd64.
 - **Dashboard** with battery/charging, drive, navigation, climate, tires and vehicle tiles, plus the
   newer Tesla fields (firmware-gated, hidden until the car sends them): remote start active, accessory
   rail, power transfer status, automatic emergency braking state, rolling resistance coefficient,
   lifetime DC fast-charge energy, and a **Self-driving** tile (self-driving miles, the share of miles
-  since the counters' last reset *and* since the add-on began tracking, and an *inferred* "in use"
-  indicator, since Tesla has no direct FSD signal). See [DOCS.md](DOCS.md).
+  since the counters' last reset *and* since the add-on began tracking, the self-driving software
+  version, and an *inferred* "in use" indicator, since Tesla has no direct FSD signal). A **Drive
+  units** tile shows the front and rear stator, heatsink and inverter temperatures, motor current
+  and axle torque. See [DOCS.md](DOCS.md).
 - **Tolerates newer fields than your car or Tesla's API knows.** If Tesla answers "Unknown field X" when
   the config is sent, that field is dropped and the rest still goes through; the dashboard lists it
   under "Not yet supported by Tesla" and it is offered again daily and after each update.
