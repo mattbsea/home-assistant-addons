@@ -86,7 +86,7 @@ def test_one_unknown_field_is_dropped_and_the_send_succeeds():
     assert r["ok"] is True and r["dropped"] == ["AccessoryRail"]
     assert r["sent_fields"] == ["Odometer", "Soc"]
     assert calls == [["AccessoryRail", "Odometer", "Soc"], ["Odometer", "Soc"]]   # second POST lacks it
-    assert len(logs) == 1 and "AccessoryRail" in logs[0] and "1/10" in logs[0]
+    assert len(logs) == 1 and "AccessoryRail" in logs[0] and f"1/{sendconfig.MAX_UNKNOWN_DROPS}" in logs[0]
 
 
 def test_nothing_unknown_is_a_single_post():
@@ -111,10 +111,30 @@ def test_drop_cap_gives_up_with_a_clear_error():
     assert "gave up after dropping 3 unknown fields" in r["error"] and "HTTP 400" in r["error"]
 
 
-def test_default_cap_is_ten():
-    names = [f"Field{i}" for i in range(20)]
+def test_default_cap_covers_a_full_unknown_retry():
+    """The cap has to fit every post-260 field plus the drive-unit fields in one send. A shorter cap
+    gives up and the car keeps its old config, so the fields Tesla does accept never land."""
+    names = [f"Field{i}" for i in range(sendconfig.MAX_UNKNOWN_DROPS + 5)]
     r = _run(_fake_post(set(names), []), _roster("Soc", *names))
-    assert r["ok"] is False and len(r["dropped"]) == sendconfig.MAX_UNKNOWN_DROPS == 10
+    assert r["ok"] is False and len(r["dropped"]) == sendconfig.MAX_UNKNOWN_DROPS == 20
+
+
+# The 1.0.43 additions. None of them are TeslaMate essentials, so an "unknown field" answer may drop them.
+NEW_1_0_43 = ("SelfDrivingSoftwareVersion", "DiStatorTempF", "DiStatorTempR", "DiHeatsinkTF", "DiHeatsinkTR",
+              "DiInverterTF", "DiInverterTR", "DiMotorCurrentF", "DiMotorCurrentR",
+              "DiTorqueActualF", "DiTorqueActualR")
+
+
+def test_new_fields_can_all_be_dropped_and_essentials_cannot():
+    assert set(NEW_1_0_43) <= set(fields.TELEMETRY_FIELDS)
+    assert not (set(NEW_1_0_43) & fields.ESSENTIAL_FIELDS)
+    assert len(NEW_1_0_43) <= sendconfig.MAX_UNKNOWN_DROPS
+    calls = []
+    r = _run(_fake_post(set(NEW_1_0_43), calls), _roster("Location", "Soc", *NEW_1_0_43))
+    assert r["ok"] is True and sorted(r["dropped"]) == sorted(NEW_1_0_43)
+    assert r["sent_fields"] == ["Location", "Soc"]
+    refused = _run(lambda p: (400, '{"error":"Unknown field Location"}'), _roster("Location", *NEW_1_0_43))
+    assert refused["ok"] is False and refused["dropped"] == []
 
 
 @pytest.mark.parametrize("status,body", [
