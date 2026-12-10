@@ -30,9 +30,10 @@ from app.control import config as cfgmod, sendconfig, tokens
 RETRY_SECS = 24 * 3600
 
 # Shown on the dashboard beside the dropped fields.
-FIRMWARE_NOTE = ("Tesla rejected these fields as unknown. The newer fields need car firmware 2026.32.300 or "
-                 "2026.38.6 (268 needs 2026.32+). The add-on offers them to Tesla again once a day and after "
-                 "an add-on update, and they switch on by themselves when accepted.")
+FIRMWARE_NOTE = ("Tesla rejected these fields as unknown. Fields 272-276 need car firmware 2026.32.300 or "
+                 "2026.38.6 (268 needs 2026.32+). Self-driving software version (278) is documented from "
+                 "firmware 2026.44.3, so an earlier build may not accept it yet. The add-on offers them "
+                 "again once a day and after an add-on update, and they switch on by themselves when accepted.")
 
 _LOCK = threading.Lock()   # one send at a time: the seed loop, the periodic loop and the wizard share this
 

@@ -471,6 +471,29 @@ TELEMETRY_FIELDS = {
     # inferred self-driving indicator for context.
     "CruiseSetSpeed":            {"interval_seconds": 10, "minimum_delta": 1, "resend_interval_seconds": 600},
     "CruiseFollowDistance":      {"interval_seconds": 30},
+    # Field 278 — string. Upstream proto: first available in firmware 2026.44.3 (device client 1.3.1),
+    # added 2026-11-03 (bb7c8a9). A string has no minimum_delta (numeric-only). Tesla already emits a
+    # field only when its value changes, and not more often than interval_seconds, so a slow interval
+    # is the whole of "sample on change". Same cadence as SoftwareUpdateVersion.
+    "SelfDrivingSoftwareVersion": {"interval_seconds": 300},
+    # 2-motor drive units (Model Y front + rear). Names checked against upstream
+    # protos/vehicle_data.proto on main. The rear stator, heatsink and motor current are the original
+    # enum entries (DiStatorTempR=18, DiHeatsinkTR=15, DiMotorCurrentR=20); the 135-167 block has the
+    # front counterparts plus DiTorqueActual* and DiInverterT*, and uses REL/RER for the extra rear
+    # corners on a 3-motor car (Cybertruck). Those REL/RER names are not requested. Tesla transmits
+    # on change, so minimum_delta keeps a parked car quiet and resend is only a heartbeat. Torque is
+    # sampled at 30s (the modest end of 10-30s) because it moves while driving; the thermal and
+    # current fields stay at 60s.
+    "DiStatorTempF":   {"interval_seconds": 60, "minimum_delta": 1, "resend_interval_seconds": 600},
+    "DiStatorTempR":   {"interval_seconds": 60, "minimum_delta": 1, "resend_interval_seconds": 600},
+    "DiHeatsinkTF":    {"interval_seconds": 60, "minimum_delta": 1, "resend_interval_seconds": 600},
+    "DiHeatsinkTR":    {"interval_seconds": 60, "minimum_delta": 1, "resend_interval_seconds": 600},
+    "DiInverterTF":    {"interval_seconds": 60, "minimum_delta": 1, "resend_interval_seconds": 600},
+    "DiInverterTR":    {"interval_seconds": 60, "minimum_delta": 1, "resend_interval_seconds": 600},
+    "DiMotorCurrentF": {"interval_seconds": 60, "minimum_delta": 1, "resend_interval_seconds": 600},
+    "DiMotorCurrentR": {"interval_seconds": 60, "minimum_delta": 1, "resend_interval_seconds": 600},
+    "DiTorqueActualF": {"interval_seconds": 30, "minimum_delta": 5, "resend_interval_seconds": 600},
+    "DiTorqueActualR": {"interval_seconds": 30, "minimum_delta": 5, "resend_interval_seconds": 600},
 }
 
 
@@ -481,7 +504,11 @@ FIELD_GROUPS = {
     **{k: "Drive & Location" for k in (
         "VehicleSpeed", "Location", "GpsHeading", "Gear", "Odometer", "GpsAccuracyMeters",
         "GradeEstimatePercent", "AutomaticEmergencyBrakingState", "RollingResistanceCoefficient",
-        "SelfDrivingMilesSinceReset", "MilesSinceReset", "CruiseSetSpeed", "CruiseFollowDistance")},
+        "SelfDrivingMilesSinceReset", "MilesSinceReset", "CruiseSetSpeed", "CruiseFollowDistance",
+        "SelfDrivingSoftwareVersion",
+        "DiStatorTempF", "DiStatorTempR", "DiHeatsinkTF", "DiHeatsinkTR",
+        "DiInverterTF", "DiInverterTR", "DiMotorCurrentF", "DiMotorCurrentR",
+        "DiTorqueActualF", "DiTorqueActualR")},
     **{k: "Battery & Charging" for k in (
         "Soc", "BatteryLevel", "EnergyRemaining", "RatedRange", "EstBatteryRange", "IdealBatteryRange",
         "PackVoltage", "PackCurrent", "DetailedChargeState", "ACChargingPower", "DCChargingPower",
@@ -521,7 +548,9 @@ ALL_FIELDS = (
     "DriveRail", "ChargeState", "BmsFullchargecomplete", "VehicleSpeed", "Odometer", "PackVoltage",
     "PackCurrent", "Soc", "DCDCEnable", "Gear", "IsolationResistance", "PedalPosition", "BrakePedal",
     "DiStateR", "DiHeatsinkTR", "DiAxleSpeedR", "DiTorquemotor", "DiStatorTempR", "DiVBatR",
-    "DiMotorCurrentR", "Location", "GpsState", "GpsHeading", "NumBrickVoltageMax", "BrickVoltageMax",
+    "DiMotorCurrentR", "DiHeatsinkTF", "DiTorqueActualR", "DiTorqueActualF", "DiStatorTempF",
+    "DiMotorCurrentF", "DiInverterTR", "DiInverterTF",
+    "Location", "GpsState", "GpsHeading", "NumBrickVoltageMax", "BrickVoltageMax",
     "NumBrickVoltageMin", "BrickVoltageMin", "NumModuleTempMax", "ModuleTempMax", "NumModuleTempMin",
     "ModuleTempMin", "RatedRange", "Hvil", "DCChargingEnergyIn", "DCChargingPower", "ACChargingEnergyIn",
     "ACChargingPower", "ChargeLimitSoc", "FastChargerPresent", "EstBatteryRange", "IdealBatteryRange",
@@ -568,7 +597,7 @@ ALL_FIELDS = (
     "NominalFullPackEnergyKwh", "GradeEstimatePercent", "MaxSpeedToReachDestinationMph",
     "SoftwareUpdateAvailable", "SoftwareUpdateInProgress", "RemoteStartActive", "AccessoryRail",
     "PowerTransferStatus", "AutomaticEmergencyBrakingState", "RollingResistanceCoefficient",
-    "LifetimeDcChargeEnergyKwh",
+    "LifetimeDcChargeEnergyKwh", "SelfDrivingSoftwareVersion",
 )
 
 

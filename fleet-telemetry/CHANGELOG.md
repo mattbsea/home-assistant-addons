@@ -1,5 +1,50 @@
 # Changelog
 
+## 1.0.43
+
+### Added — self-driving software version and the 2-motor drive-unit fields
+- `SelfDrivingSoftwareVersion` (278, string). Upstream added it on 2026-11-03 in commit `bb7c8a9`
+  (`protos/vehicle_data.proto`). Shown on the Self-driving tile. It is a string, so it has no
+  `minimum_delta`; Tesla already sends a field only when the value changes, and the interval is 300 s
+  (same cadence as `SoftwareUpdateVersion`). The proto comment says the field is first available in
+  firmware **2026.44.3**. A car on 2026.38.6 may not emit it, and Tesla's API may answer
+  `Unknown field SelfDrivingSoftwareVersion`. That field is dropped and the rest of the config still
+  goes through. The row stays hidden until a value arrives. On firmware older than 2026.44.3 the
+  dashboard lists the field under **Not yet supported by Tesla**. That is expected, not a fault.
+- Drive-unit fields for a 2-motor car (Model Y front + rear), checked against
+  `protos/vehicle_data.proto` on upstream `main`. There is no `DiStatorTempR` in the 135-167 block:
+  the rear stator, heatsink and motor current are the original enum entries. Requested:
+  `DiStatorTempF` (149), `DiStatorTempR` (18), `DiHeatsinkTF` (138), `DiHeatsinkTR` (15),
+  `DiInverterTF` (165), `DiInverterTR` (164), `DiMotorCurrentF` (155), `DiMotorCurrentR` (20),
+  `DiTorqueActualF` (146), `DiTorqueActualR` (145). Not requested: every `REL` / `RER` name
+  (rear-left / rear-right, the extra corners on a 3-motor car such as Cybertruck).
+- Sampling stays small. Temps and current: 60 s, `minimum_delta` 1, resend 600 s. Torque: 30 s
+  (the modest end of 10-30 s, because it moves while driving), `minimum_delta` 5 Nm, resend 600 s.
+  Tesla transmits on change, so a parked car stays quiet apart from the heartbeat.
+- Dashboard **Drive units** tile: stator, heatsink and inverter temperatures (the car reports °C;
+  the existing °C/°F toggle converts them), motor current (A), axle torque (Nm).
+- None of these are in `ESSENTIAL_FIELDS`, so an `Unknown field` answer can drop them and cannot
+  drop the fields TeslaMate needs. The unknown-field budget in one send is 20 (it was 10). That
+  covers every non-essential field this roster added after enum 260 (15 names: 260-268, 272-276,
+  and 278). Drive-unit fields use older enum numbers (15-165), so they are outside that count.
+
+### Changed — fleet-telemetry binary pinned to upstream commit 6689adb
+- v0.9.5 (2026-09-28) still has no Field enum entry past 271, and the logger names fields via
+  `protos.Field_name`. Field 278 is named only in a binary built at or after `bb7c8a9`. Pinned to
+  `6689adb831691b1de211b4aa8220babf7309f31c` ("Add SemiCruiseActive field", 2026-11-24), which is
+  after `bb7c8a9` and still builds with Go 1.27.0, libsodium 1.0.19 and libzmq 4.3.4 — the recipe
+  this Dockerfile already uses. The commits after it (2026-11-30) bump Go to 1.27.4 and those two
+  libraries, so they were not taken. `SemiCruiseActive` (280) and `SemiTrailerLatched` (279) are
+  Semi-only and are not requested. The amd64 image was built on GitHub Actions run
+  [48382268761](https://github.com/mattbsea/home-assistant-addons/actions/runs/48382268761)
+  (`ubuntu-latest`, `BUILD_FROM=ghcr.io/home-assistant/amd64-base-debian:bookworm`): image
+  `sha256:5789c6fb336732da54bf53c90ac9a3c32bfbfddc76eb9251dad50f943a491a61`, 81869280 bytes.
+  With no config the binary exits 2 on `error=load_service_config` (it has no `--version` flag).
+  The binary contains `SelfDrivingSoftwareVersion` and `SemiCruiseActive`. Switch back to a tagged
+  image once a release contains `6689adb`.
+- Version: patch bump, following this changelog (1.0.37 and 1.0.38 shipped new fields and a binary
+  pin as a patch).
+
 ## 1.0.42
 
 ### Fixed — a transient zero reading no longer re-anchors "since tracking began"
