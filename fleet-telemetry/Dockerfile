@@ -2,17 +2,18 @@
 # builder's --build-arg substitution reaches the runtime stage below.
 ARG BUILD_FROM
 
-# Build the fleet-telemetry binary from source, pinned to an upstream commit. The newest tag (v0.9.5)
-# has Field enum entries through 271 but not 272-277 (AccessoryRail, PowerTransferStatus,
-# AutomaticEmergencyBrakingState, RollingResistanceCoefficient, LifetimeDcChargeEnergyKwh, ...), which
-# first landed in commit 18800f77 ("Add Semi streaming fields", 2026-10-26, v0.9.5 + 1). The logger
-# names fields via protos.Field_name, so a binary built from an older proto silently drops them. That
-# commit also adds the AEB / power-transfer-status value decoders. Mirrors upstream's own Dockerfile
-# (Go 1.27 per its go.mod). The binary is CGO/dynamically linked (glibc + libstdc++); libsodium and
-# ZeroMQ are statically linked in, so the runtime base only needs libstdc++6. Switch back to a
-# tesla/fleet-telemetry:vX image once a release contains 18800f77.
+# Build the fleet-telemetry binary from source, pinned to an upstream commit. The newest tag (v0.9.5,
+# 2026-09-28) has Field enum entries only through 271. The logger names fields via protos.Field_name,
+# so a binary built from an older proto logs any later field under an empty key. Field 278
+# (SelfDrivingSoftwareVersion) landed in bb7c8a9 (2026-11-03); field 280 (SemiCruiseActive, not
+# requested) landed in 6689adb (2026-11-24). Pinned to 6689adb: it is the later of those two, and its
+# go.mod still says Go 1.27.0 with the same libsodium 1.0.19 / libzmq 4.3.4 this Dockerfile builds.
+# The commits after it (2026-11-30) bump Go to 1.27.4 and those libraries, which this recipe does not.
+# Mirrors upstream's own Dockerfile. The binary is CGO/dynamically linked (glibc + libstdc++);
+# libsodium and ZeroMQ are statically linked in, so the runtime base only needs libstdc++6.
+# Switch back to a tesla/fleet-telemetry:vX image once a release contains 6689adb.
 FROM golang:1.27-bookworm AS upstream
-ARG FT_COMMIT=18800f7738757a741479e71b38ece584d363ef2d
+ARG FT_COMMIT=6689adb831691b1de211b4aa8220babf7309f31c
 WORKDIR /build
 RUN wget -q https://github.com/jedisct1/libsodium/releases/download/1.0.19-RELEASE/libsodium-1.0.19.tar.gz \
     && tar -xzf libsodium-1.0.19.tar.gz \

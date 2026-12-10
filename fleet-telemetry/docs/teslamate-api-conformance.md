@@ -209,3 +209,8 @@ is still needed so the Fleet seed never injects a stale gear.
    TeslaMate has no matching field, and adding keys would break the golden contract
    (`test_app_shim_data.py` pins that the shim output is unchanged with them present). See
    `docs/teslamate-data-dictionary.md` §9.
+7. **No action (1.0.43):** `SelfDrivingSoftwareVersion` and the 2-motor drive-unit fields
+   (`DiStatorTempF`/`R`, `DiHeatsinkTF`/`TR`, `DiInverterTF`/`TR`, `DiMotorCurrentF`/`R`,
+   `DiTorqueActualF`/`R`) are likewise not mapped into `vehicle_data`. The golden fixture is
+   unchanged, and `test_app_shim_data.py` ingests them and still requires byte-for-value equality
+   with the output assembled without them.
