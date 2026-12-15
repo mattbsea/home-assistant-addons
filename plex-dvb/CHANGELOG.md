@@ -4,6 +4,11 @@ The version number is the upstream [hassio-addons/app-plex](https://github.com/h
 release this app runs. Supervisor pulls the image tag equal to `version:`, so it cannot carry a
 local suffix such as `-dvb.1`.
 
+## 4.1.4
+
+### Changed
+- Follow upstream hassio-addons/app-plex 4.1.4 (image `ghcr.io/hassio-addons/plex/{arch}:4.1.4`).
+
 ## 4.1.3
 
 ### Added
