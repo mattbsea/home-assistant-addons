@@ -3,7 +3,7 @@ name: "Plex Media Server (TV tuner)"
 description: "Plex Media Server with the USB DVB TV tuner (Hauppauge WinTV-dualHD) passed through for Live TV & DVR"
 # Must equal the tag of the upstream image below: Supervisor pulls <image>:<version>.
 # To follow upstream, bump this to the next hassio-addons/app-plex release (e.g. 4.1.4).
-version: "4.1.3"
+version: "4.1.4"
 slug: "plex_dvb"
 url: "https://github.com/mattbsea/home-assistant-addons/tree/main/plex-dvb"
 # Prebuilt upstream image, nothing is built here. {arch} resolves to aarch64 / amd64.
