@@ -69,7 +69,10 @@ skipped and the add-on still starts.
 agy is installed with Google's own installer (`https://antigravity.google/cli/install.sh`) into
 `~/.local/bin/agy`; its login and settings (`~/.gemini`) are left alone. Google publishes Linux builds
 for x86_64 and arm64; any other architecture is skipped with a log line. A failed agy install is
-logged as a warning and never stops the daemon.
+logged as a warning and never stops the daemon. `auto_update` off does not pin agy: it is installed
+when missing and then left alone by the add-on, but agy updates itself when it runs. With
+`auto_update` on, the add-on only replaces agy with a newer published version, never with an older
+one.
 
 ## Password
 

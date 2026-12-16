@@ -260,17 +260,25 @@ ensure_grok() {
     return 0
 }
 
-# Version of ~/.local/bin/agy, if it runs. `agy --version` prints just "1.5.31". It runs with an empty
-# temporary HOME and no stdin, so the probe cannot read or write ~/.gemini or any other config, or ask
-# anything.
+# Run a command with HOME and the XDG directories pointed at a throwaway directory, so agy and its
+# installer cannot read or write ~/.gemini, ~/.config or anything else in the persistent home.
+with_throwaway_home() {
+    local dir="$1"
+    shift
+    env HOME="${dir}" XDG_CONFIG_HOME="${dir}/.config" XDG_DATA_HOME="${dir}/.local/share" \
+        XDG_STATE_HOME="${dir}/.local/state" XDG_CACHE_HOME="${dir}/.cache" "$@"
+}
+
+# Version of ~/.local/bin/agy, if it runs. `agy --version` prints just "1.5.31". It runs in a
+# throwaway home with no stdin, so the probe cannot read ~/.gemini or ask anything.
 installed_agy_version() {
     local bin="${HOME}/.local/bin/agy" line status=0 probe_home
     [ -x "${bin}" ] || return 1
-    probe_home="$(mktemp -d)"
+    probe_home="$(mktemp -d)" || return 1
     if command -v timeout >/dev/null 2>&1; then
-        line="$(HOME="${probe_home}" timeout 30 "${bin}" --version </dev/null 2>/dev/null)" || status=$?
+        line="$(with_throwaway_home "${probe_home}" timeout 30 "${bin}" --version </dev/null 2>/dev/null)" || status=$?
     else
-        line="$(HOME="${probe_home}" "${bin}" --version </dev/null 2>/dev/null)" || status=$?
+        line="$(with_throwaway_home "${probe_home}" "${bin}" --version </dev/null 2>/dev/null)" || status=$?
     fi
     rm -rf "${probe_home}"
     [ "${status}" -eq 0 ] || return 1
@@ -290,39 +298,44 @@ resolve_agy_version() {
 }
 
 # Google's installer downloads the release, checks its sha512 against the manifest and then runs
-# `agy install`, which edits shell profiles. It does that with a throwaway HOME and --dir here, so
-# the real ~/.bashrc and ~/.gemini are never touched, and the binary only replaces
-# ~/.local/bin/agy once the whole install succeeded. AGY_INSTALL_SH replaces the download in tests.
+# `agy install`, which edits shell profiles. It runs from a file (not a pipe, which </dev/null would
+# replace) in a throwaway home with --dir, so the real ~/.bashrc and ~/.gemini are never touched, and
+# the binary only replaces ~/.local/bin/agy once the whole install succeeded. The new binary is
+# copied to a fresh temporary file next to its target and renamed over it, so a symlink planted at
+# the target is replaced, not followed.
 install_agy() {
-    local stage status=0 bin="${HOME}/.local/bin"
-    stage="$(mktemp -d)"
-    mkdir -p "${stage}/home" "${stage}/bin"
-    if [ -n "${AGY_INSTALL_SH:-}" ]; then
-        HOME="${stage}/home" bash "${AGY_INSTALL_SH}" --dir "${stage}/bin" </dev/null || status=$?
-    else
-        curl -fsSL "${AGY_INSTALL_URL}" \
-            | HOME="${stage}/home" bash -s -- --dir "${stage}/bin" </dev/null || status=$?
+    local stage bin="${HOME}/.local/bin" tmp=""
+    stage="$(mktemp -d)" || return 1
+    if ! mkdir -p "${stage}/home" "${stage}/bin" \
+        || ! curl -fsSL -o "${stage}/install.sh" "${AGY_INSTALL_URL}" \
+        || ! with_throwaway_home "${stage}/home" bash "${stage}/install.sh" --dir "${stage}/bin" </dev/null \
+        || [ ! -x "${stage}/bin/agy" ] \
+        || ! mkdir -p "${bin}" \
+        || ! tmp="$(mktemp "${bin}/.agy.new.XXXXXX")" \
+        || ! cp "${stage}/bin/agy" "${tmp}" \
+        || ! chmod 755 "${tmp}"; then
+        [ -z "${tmp}" ] || rm -f "${tmp}"
+        rm -rf "${stage}"
+        return 1
     fi
-    if [ "${status}" -eq 0 ] && [ -x "${stage}/bin/agy" ] \
-        && mkdir -p "${bin}" && cp "${stage}/bin/agy" "${bin}/.agy.new.$$" \
-        && mv -f "${bin}/.agy.new.$$" "${bin}/agy"; then
-        if [ "$(id -u)" -eq 0 ] && id paseo >/dev/null 2>&1; then
-            chown paseo:paseo "${bin}/agy" || log "WARNING: could not give ${bin}/agy to the paseo user."
-        fi
-        status=0
-    else
-        status=1
-        rm -f "${bin}/.agy.new.$$"
+    if [ "$(id -u)" -eq 0 ] && id paseo >/dev/null 2>&1; then
+        chown -h paseo:paseo "${tmp}" || log "WARNING: could not give ${bin}/agy to the paseo user."
+    fi
+    if ! mv -f "${tmp}" "${bin}/agy"; then
+        rm -f "${tmp}"
+        rm -rf "${stage}"
+        return 1
     fi
     rm -rf "${stage}"
-    return "${status}"
 }
 
-# Install or update agy. Same rules as Grok: missing is always installed, auto_update off keeps what
-# is there, a failure is logged and never stops the daemon install, and an unsupported architecture
-# is skipped. Login and settings (~/.gemini and friends) are not touched.
+# Install or update agy. Same rules as Grok: missing is always installed, a failure is logged and
+# never stops the daemon install, and an unsupported architecture is skipped. Unlike Grok, an existing
+# install is only replaced by a newer manifest version: agy updates itself when it runs, so it can be
+# ahead of the manifest, and auto_update off does not pin it. Login and settings (~/.gemini and
+# friends) are not touched.
 ensure_agy() {
-    local machine arch="" installed wanted
+    local machine arch="" installed wanted now
     machine="${AGY_UNAME_M:-$(uname -m)}"
     case "${machine}" in
         x86_64|amd64|AMD64) arch="amd64" ;;
@@ -340,9 +353,23 @@ ensure_agy() {
         log "WARNING: could not resolve the latest agy version; leaving ${installed:-nothing} installed."
         return 0
     fi
-    [ "${installed}" = "${wanted}" ] && return 0
+    if [ -n "${installed}" ]; then
+        [ "${installed}" = "${wanted}" ] && return 0
+        if [ "$(printf '%s\n%s\n' "${installed}" "${wanted}" | sort -V | head -n 1)" != "${installed}" ]; then
+            log "agy ${installed} is newer than the published ${wanted}; leaving it."
+            return 0
+        fi
+    fi
     log "Installing agy ${wanted} (${arch}, installed: ${installed:-none})."
-    install_agy || log "WARNING: could not install agy ${wanted}; keeping ${installed:-none}."
+    if install_agy; then
+        now="$(installed_agy_version || true)"
+        log "agy ${now:-unknown} is installed."
+        if [ "${now}" != "${wanted}" ]; then
+            log "WARNING: expected agy ${wanted} but found ${now:-nothing}."
+        fi
+    else
+        log "WARNING: could not install agy ${wanted}; keeping ${installed:-none}."
+    fi
     return 0
 }
 
