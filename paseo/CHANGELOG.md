@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.9.0
+
+### Added
+- agy (Google Antigravity CLI) is installed on start into the persistent home at `~/.local/bin/agy`
+  (already on `PATH` for the daemon, agents and login shells), the same way Grok is. The installer is
+  Google's own (`https://antigravity.google/cli/install.sh`), run with a throwaway `HOME` so it cannot
+  edit the real shell profiles; the binary is moved into place only after it succeeds. It follows
+  `auto_update` (latest when on, leave an existing install alone when off) and a failure is logged
+  without stopping the daemon. Linux x86_64 and arm64 are installed; anything else is skipped with a
+  log line. `~/.gemini` is left in place. Sign in from a Paseo terminal with `agy login --no-browser`.
+
 ## 1.8.0
 
 ### Added
