@@ -10,7 +10,8 @@ configuration:
     description: >-
       With a dist-tag, upgrade to the newest published version whenever the add-on starts. Turn
       this off to keep the version that is installed (and the installed agent CLIs, including
-      Grok) until you change them yourself.
+      Grok and agy) until you change them yourself. agy updates itself when it runs, so this does not
+      pin it.
   apt_packages:
     name: System packages (apt)
     description: >-
