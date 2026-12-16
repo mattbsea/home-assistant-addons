@@ -15,7 +15,8 @@
 # Claude Code, Codex and OpenCode go into the persistent home's npm prefix, which run.sh has already
 # put on PATH for the daemon, agents and terminals. Grok is the same kind of install (latest on
 # start, kept when auto_update is off, failure is not fatal) but its official installer writes
-# ~/.grok/bin/grok and leaves the rest of ~/.grok, including the login, in place.
+# ~/.grok/bin/grok and leaves the rest of ~/.grok, including the login, in place. agy (Google's
+# Antigravity CLI) is installed with Google's own installer too, into ~/.local/bin/agy; see ensure_agy.
 #
 # Runs as root, from run.sh, before the daemon starts. It never runs anything as `paseo`.
 set -euo pipefail
@@ -42,6 +43,12 @@ AGENT_CLIS=( "@anthropic-ai/claude-code" "@openai/codex" "opencode-ai" )
 # tests can point at a fake channel file and a fake installer.
 GROK_INSTALL_URL="${GROK_INSTALL_URL:-https://x.ai/cli/install.sh}"
 GROK_CHANNEL_URL="${GROK_CHANNEL_URL:-https://x.ai/cli/stable}"
+# https://antigravity.google/cli/install.sh is Google's installer for the Antigravity CLI (`agy`). The
+# manifest it reads (<base>/manifests/<platform>.json, with "version", "url" and "sha512") is how the
+# latest version is looked up here. Linux builds exist for amd64 and arm64; this image is glibc
+# (Debian), so no musl platform. Overridable so the tests can use a fake manifest and installer.
+AGY_INSTALL_URL="${AGY_INSTALL_URL:-https://antigravity.google/cli/install.sh}"
+AGY_MANIFEST_BASE_URL="${AGY_MANIFEST_BASE_URL:-https://antigravity-cli-auto-updater-974169037036.us-central1.run.app}"
 
 REQUESTED_VERSION="${1:-latest}"
 case "${2:-true}" in
@@ -253,6 +260,119 @@ ensure_grok() {
     return 0
 }
 
+# Run a command with HOME and the XDG directories pointed at a throwaway directory, so agy and its
+# installer cannot read or write ~/.gemini, ~/.config or anything else in the persistent home.
+with_throwaway_home() {
+    local dir="$1"
+    shift
+    env HOME="${dir}" XDG_CONFIG_HOME="${dir}/.config" XDG_DATA_HOME="${dir}/.local/share" \
+        XDG_STATE_HOME="${dir}/.local/state" XDG_CACHE_HOME="${dir}/.cache" "$@"
+}
+
+# Version of ~/.local/bin/agy, if it runs. `agy --version` prints just "1.5.31". It runs in a
+# throwaway home with no stdin, so the probe cannot read ~/.gemini or ask anything.
+installed_agy_version() {
+    local bin="${HOME}/.local/bin/agy" line status=0 probe_home
+    [ -x "${bin}" ] || return 1
+    probe_home="$(mktemp -d)" || return 1
+    if command -v timeout >/dev/null 2>&1; then
+        line="$(with_throwaway_home "${probe_home}" timeout 30 "${bin}" --version </dev/null 2>/dev/null)" || status=$?
+    else
+        line="$(with_throwaway_home "${probe_home}" "${bin}" --version </dev/null 2>/dev/null)" || status=$?
+    fi
+    rm -rf "${probe_home}"
+    [ "${status}" -eq 0 ] || return 1
+    line="${line%%$'\n'*}"
+    [[ "${line}" =~ ([0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9._]+)?) ]] || return 1
+    printf '%s' "${BASH_REMATCH[1]}"
+}
+
+# The release manifest for this platform names the latest version.
+resolve_agy_version() {
+    local manifest resolved
+    manifest="$(curl -fsSL "${AGY_MANIFEST_BASE_URL}/manifests/linux_${1}.json")" || return 1
+    resolved="$(printf '%s\n' "${manifest}" \
+        | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+    [[ "${resolved}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9._]+)?$ ]] || return 1
+    printf '%s' "${resolved}"
+}
+
+# Google's installer downloads the release, checks its sha512 against the manifest and then runs
+# `agy install`, which edits shell profiles. It runs from a file (not a pipe, which </dev/null would
+# replace) in a throwaway home with --dir, so the real ~/.bashrc and ~/.gemini are never touched, and
+# the binary only replaces ~/.local/bin/agy once the whole install succeeded. The new binary is
+# copied to a fresh temporary file next to its target and renamed over it, so a symlink planted at
+# the target is replaced, not followed.
+install_agy() {
+    local stage bin="${HOME}/.local/bin" tmp=""
+    stage="$(mktemp -d)" || return 1
+    if ! mkdir -p "${stage}/home" "${stage}/bin" \
+        || ! curl -fsSL -o "${stage}/install.sh" "${AGY_INSTALL_URL}" \
+        || ! with_throwaway_home "${stage}/home" bash "${stage}/install.sh" --dir "${stage}/bin" </dev/null \
+        || [ ! -x "${stage}/bin/agy" ] \
+        || ! mkdir -p "${bin}" \
+        || ! tmp="$(mktemp "${bin}/.agy.new.XXXXXX")" \
+        || ! cp "${stage}/bin/agy" "${tmp}" \
+        || ! chmod 755 "${tmp}"; then
+        [ -z "${tmp}" ] || rm -f "${tmp}"
+        rm -rf "${stage}"
+        return 1
+    fi
+    if [ "$(id -u)" -eq 0 ] && id paseo >/dev/null 2>&1; then
+        chown -h paseo:paseo "${tmp}" || log "WARNING: could not give ${bin}/agy to the paseo user."
+    fi
+    if ! mv -f "${tmp}" "${bin}/agy"; then
+        rm -f "${tmp}"
+        rm -rf "${stage}"
+        return 1
+    fi
+    rm -rf "${stage}"
+}
+
+# Install or update agy. Same rules as Grok: missing is always installed, a failure is logged and
+# never stops the daemon install, and an unsupported architecture is skipped. Unlike Grok, an existing
+# install is only replaced by a newer manifest version: agy updates itself when it runs, so it can be
+# ahead of the manifest, and auto_update off does not pin it. Login and settings (~/.gemini and
+# friends) are not touched.
+ensure_agy() {
+    local machine arch="" installed wanted now
+    machine="${AGY_UNAME_M:-$(uname -m)}"
+    case "${machine}" in
+        x86_64|amd64|AMD64) arch="amd64" ;;
+        arm64|aarch64|ARM64) arch="arm64" ;;
+        *)
+            log "agy has no build for ${machine}; skipping."
+            return 0
+            ;;
+    esac
+    installed="$(installed_agy_version || true)"
+    if [ -n "${installed}" ] && [ "${AUTO_UPDATE}" != "1" ]; then
+        return 0
+    fi
+    if ! wanted="$(resolve_agy_version "${arch}")"; then
+        log "WARNING: could not resolve the latest agy version; leaving ${installed:-nothing} installed."
+        return 0
+    fi
+    if [ -n "${installed}" ]; then
+        [ "${installed}" = "${wanted}" ] && return 0
+        if [ "$(printf '%s\n%s\n' "${installed}" "${wanted}" | sort -V | head -n 1)" != "${installed}" ]; then
+            log "agy ${installed} is newer than the published ${wanted}; leaving it."
+            return 0
+        fi
+    fi
+    log "Installing agy ${wanted} (${arch}, installed: ${installed:-none})."
+    if install_agy; then
+        now="$(installed_agy_version || true)"
+        log "agy ${now:-unknown} is installed."
+        if [ "${now}" != "${wanted}" ]; then
+            log "WARNING: expected agy ${wanted} but found ${now:-nothing}."
+        fi
+    else
+        log "WARNING: could not install agy ${wanted}; keeping ${installed:-none}."
+    fi
+    return 0
+}
+
 # The daemon entry point inside an installed prefix, as a path relative to that prefix. npm decides
 # on its own where @getpaseo/server lands -- hoisted, or nested under @getpaseo/cli -- so the file is
 # looked up per install and remembered in .entry, and nothing has to search the tree on later starts.
@@ -376,6 +496,7 @@ main() {
     # A Grok failure must not stop the daemon install. ensure_grok already logs and returns 0; this
     # catches anything it did not.
     ensure_grok || log "WARNING: Grok install step failed; continuing."
+    ensure_agy || log "WARNING: agy install step failed; continuing."
 
     local version installed
     if ! version="$(desired_version "${REQUESTED_VERSION}")"; then
@@ -400,9 +521,9 @@ main() {
     log "Paseo $(installed_version) is ready (${APP_ROOT}/current)."
 }
 
-# PASEO_INSTALL_ONLY=grok runs just the Grok step, so tests do not download Paseo. Unset in the add-on.
-if [ "${PASEO_INSTALL_ONLY:-}" = "grok" ]; then
-    ensure_grok
-else
-    main
-fi
+# PASEO_INSTALL_ONLY=grok or =agy runs just that step, so tests do not download Paseo. Unset in the add-on.
+case "${PASEO_INSTALL_ONLY:-}" in
+    grok) ensure_grok ;;
+    agy) ensure_agy ;;
+    *) main ;;
+esac
