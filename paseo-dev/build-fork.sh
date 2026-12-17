@@ -75,7 +75,10 @@ valid_ref() {
 
 # --- status.json ---------------------------------------------------------------------------------
 # write_status <state> <error-or-empty>   state: ok | building | failed | none
-# repo/ref/commit are those of the build that runs (current), plus the ref that was asked for.
+# repo/ref/commit are those of the build that runs (current), plus the ref that was asked for
+# (requested: repo, ref, the commit it resolved to once known, and when the build started). The
+# sidebar panel reads this and, while the state is building, the tail of ${BUILD_LOG}.
+BUILD_STARTED_AT=""
 write_status() {
     local state="$1" error="$2" run_repo="" run_commit="" run_ref="" built_at="" version=""
     if [ -f "${DEV_ROOT}/current/.build-info.json" ]; then
@@ -90,8 +93,9 @@ write_status() {
         --arg wantRepo "$(mask_url "${REPO}")" --arg wantRef "${REF}" \
         --arg repo "${run_repo}" --arg ref "${run_ref}" --arg commit "${run_commit}" \
         --arg builtAt "${built_at}" --arg version "${version}" \
+        --arg wantCommit "${COMMIT:-}" --arg startedAt "${BUILD_STARTED_AT:-}" \
         --arg updatedAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-        '{state: $state, error: $error, requested: {repo: $wantRepo, ref: $wantRef},
+        '{state: $state, error: $error, requested: {repo: $wantRepo, ref: $wantRef, commit: $wantCommit, startedAt: $startedAt},
           running: {repo: $repo, ref: $ref, commit: $commit, builtAt: $builtAt, paseoVersion: $version},
           updatedAt: $updatedAt}' > "${STATUS_FILE}.new" \
         && mv -f "${STATUS_FILE}.new" "${STATUS_FILE}"
@@ -284,6 +288,7 @@ if [ -f "${TARGET}/.build-info.json" ] && [ "$(jq -r '.repo' "${TARGET}/.build-i
     log "Commit ${COMMIT:0:12} is already built; nothing to do (set rebuild_on_start to force a rebuild)."
 else
     [ "${REBUILD}" != 1 ] || log "rebuild_on_start is on: rebuilding even if ${COMMIT:0:12} is already built."
+    BUILD_STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     write_status building ""
     if ! build_commit "${COMMIT}"; then
         fail "${BUILD_ERROR}"

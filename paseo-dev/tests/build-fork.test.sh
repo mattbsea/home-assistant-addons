@@ -147,4 +147,21 @@ rm -rf "${PASEO_DEV_ROOT}"
 build main; build feature; build "${C1}"; build feature
 check "only the current and the previous build are kept" "$([ "$(ls "${PASEO_DEV_ROOT}/builds" | wc -l)" -eq 2 ]; echo $?)"
 
+# While a build runs, status.json says building, with the repo, requested ref, resolved commit and start time.
+rm -rf "${PASEO_DEV_ROOT}"
+git -C "${SRC}" checkout -q feature
+cat > "${SRC}/package.json" <<JSON
+{"name":"fake-paseo","version":"4.0.0","scripts":{
+"build:server":"cp ${PASEO_DEV_ROOT}/status.json ${ROOT}/during-build.json && cp ${PASEO_DEV_ROOT}/last-build.log ${ROOT}/during-build.log; mkdir -p packages/server/dist/scripts && echo 'process.exit(0)' > packages/server/dist/scripts/supervisor-entrypoint.js",
+"build:daemon-web-ui":"mkdir -p packages/server/dist/server/web-ui && echo '<html><head></head></html>' > packages/server/dist/server/web-ui/index.html"}}
+JSON
+cat > "${SRC}/scripts/trace-daemon.mjs" <<'TRACE'
+console.log("packages/server/dist/scripts/supervisor-entrypoint.js\n");
+TRACE
+git -C "${SRC}" checkout -q -b progress
+C5="$(commit progress)"
+build progress
+check "status.json says building during the build, with repo, ref, commit and start time" "$([ "${RC}" -eq 0 ] && [ "$(jq -r .state "${ROOT}/during-build.json")" = building ] && [ "$(jq -r .requested.ref "${ROOT}/during-build.json")" = progress ] && [ "$(jq -r .requested.commit "${ROOT}/during-build.json")" = "${C5}" ] && [ "$(jq -r .requested.repo "${ROOT}/during-build.json")" = "${URL}" ] && jq -e '.requested.startedAt | test("^[0-9]{4}-")' "${ROOT}/during-build.json" >/dev/null; echo $?)"
+check "...and the build log exists while it runs, and the final state is ok" "$([ -f "${ROOT}/during-build.log" ] && [ "$(status .state)" = ok ]; echo $?)"
+
 if [ "${fails}" -eq 0 ]; then echo "all passed"; else echo "${fails} failed"; exit 1; fi
