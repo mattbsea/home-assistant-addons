@@ -41,9 +41,9 @@ parts; this page covers what is different.
    can take longer). It compiles the whole monorepo including the Expo web app, so it needs about
    **6 GB of free storage while building** (about 1 GB is kept per finished build) and **several GB of
    free memory** (the web export peaked at about 5 GB). Keep **Log** open; nothing answers on port 6768
-   until it says `Ready`.
-4. Open the **Paseo Dev** entry in the sidebar. It shows the repo, ref and commit that are running, and
-   links to the daemon. Or browse to `http://<home-assistant-ip>:6768` and enter the password.
+   until it says `Ready`. The sidebar panel is up right away and shows the build progress.
+4. Open the **Paseo Dev** entry in the sidebar. It opens straight away, also during the first build (where it shows the progress and refreshes
+   itself), then shows the repo, ref and commit that are running, and links to the daemon. Or browse to `http://<home-assistant-ip>:6768` and enter the password.
 5. Test the feature (in the browser and in the iPhone app, below).
 6. Push more commits to the same branch and **Restart**: the ref now points at a new commit, so it is
    fetched and rebuilt (usually faster than the first build). Restarting without new commits
@@ -94,7 +94,7 @@ Reachable over HTTP on the LAN is enough to test. For HTTPS, create a second **P
 Nginx Proxy Manager with the same settings as for the production add-on (Websockets Support on, SSL
 with **Force SSL**, the same custom Nginx block) pointing at the Home Assistant host, port **6768**,
 on a different domain such as `paseo-dev.example.com`. Then set `external_url` to
-`https://paseo-dev.example.com` and add that name to `hostnames`. The sidebar panel then also frames it.
+`https://paseo-dev.example.com` and add that name to `hostnames`. The sidebar panel then also frames it (once the daemon is up).
 
 ## Options
 

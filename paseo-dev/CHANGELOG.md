@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.1
+
+### Fixed
+- The sidebar panel now starts before the first build instead of after it. During a 10-20 minute
+  build nothing listened on the ingress port, so Home Assistant showed "the app seems to not be
+  ready".
+
+### Changed
+- While a build runs the panel shows its progress (repo, ref, resolved commit, start time and the
+  last lines of the build log) and refreshes itself every 5 seconds. `status.json` gained
+  `requested.commit` and `requested.startedAt`.
+- With `external_url` set, the panel frames the web UI only once the daemon answers; until then it
+  says so instead of showing a broken frame.
+
 ## 0.1.0
 
 ### Added

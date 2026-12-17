@@ -77,6 +77,22 @@ for dir in "${HOME}" "${PASEO_HOME}" "${CLAUDE_CONFIG_DIR}" "${CODEX_HOME}" \
 done
 chown -R paseo:paseo "${HOME}"
 
+# --- Sidebar (ingress) wrapper ---------------------------------------------------------------
+# Started before the build: the first build takes 10-20 minutes, and until something listens on the
+# ingress port Home Assistant shows "the app seems to not be ready". The panel shows the build
+# progress from ${PASEO_DEV_ROOT}/status.json and keeps running (restarted if it exits) for the daemon's
+# whole life. This is the only place it is started.
+PASEO_DEV_ROOT="${PASEO_DEV_ROOT:-/data/paseo-dev}"
+PASEO_EXTERNAL_URL="$(opt '.external_url // ""')"
+export PASEO_EXTERNAL_URL PASEO_DEV_ROOT
+mkdir -p "${PASEO_DEV_ROOT}"
+(
+    while :; do
+        gosu paseo node /opt/paseo-ingress/server.js || log "sidebar panel exited ($?); restarting"
+        sleep 2
+    done
+) &
+
 # --- Paseo (built from the fork) and the agent CLIs -----------------------------------------------
 # The daemon comes from the repo and ref options: build-fork.sh fetches the ref, builds it into
 # /data/paseo-dev/builds/<commit> only when that commit has no finished build (or rebuild_on_start is
@@ -98,7 +114,6 @@ if ! /opt/paseo-addon/build-fork.sh "${REPO_OPTION}" "${REF_OPTION}" "${REBUILD_
     log "ERROR: there is no Paseo build to start (see the messages above). Fix the repo/ref options and restart."
     exit 1
 fi
-PASEO_DEV_ROOT="${PASEO_DEV_ROOT:-/data/paseo-dev}"
 BUILD_COMMIT="$(jq -r '.running.commit' "${PASEO_DEV_ROOT}/status.json")"
 BUILD_REPO="$(jq -r '.running.repo' "${PASEO_DEV_ROOT}/status.json")"
 BUILD_REF="$(jq -r '.running.ref' "${PASEO_DEV_ROOT}/status.json")"
@@ -175,16 +190,6 @@ for i in $(seq 0 $((ENV_COUNT - 1))); do
     log "Set environment variable ${name} from env_vars."
 done
 unset RESERVED_ENV ENV_COUNT i name value
-
-# --- Sidebar (ingress) wrapper ---------------------------------------------------------------
-PASEO_EXTERNAL_URL="$(opt '.external_url // ""')"
-export PASEO_EXTERNAL_URL PASEO_DEV_ROOT
-(
-    while :; do
-        gosu paseo node /opt/paseo-ingress/server.js || log "sidebar panel exited ($?); restarting"
-        sleep 2
-    done
-) &
 
 # --- Default workspace -----------------------------------------------------------------------
 # The web UI's "Add project -> New directory" parent picker only lists existing workspaces'
