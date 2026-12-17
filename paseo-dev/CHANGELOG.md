@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2
+
+### Fixed
+- `external_url` is optional and empty by default, but its `url?` schema rejected the empty default, so
+  the options could not be saved in Home Assistant. It is now `str?`.
+
 ## 0.1.1
 
 ### Fixed
