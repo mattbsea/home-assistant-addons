@@ -115,6 +115,21 @@ Features:
 
 [Documentation](paseo/DOCS.md)
 
+### Paseo Dev
+
+A second Paseo add-on for testing your own fork: it builds the daemon and web UI from a git ref
+(branch, tag or commit) of `mattbsea/paseo` instead of installing the npm release, and runs next to
+the production Paseo add-on on its own port (6768), password, storage and sidebar entry.
+
+Features:
+- `repo` and `ref` options; a restart rebuilds only when the ref points at a new commit, and a failed
+  build keeps the previous good one running
+- Repo, ref and commit SHA shown in the log and the sidebar panel
+- Same agent CLIs and tools as the production Paseo add-on; nothing of it is shared or mapped
+- Runs whatever code is on the ref with the add-on's permissions: use refs from your own fork only
+
+[Documentation](paseo-dev/DOCS.md)
+
 ### Paseo Hub
 
 [Paseo Hub](https://paseo.sh/docs/hub) — the self-hosted automation layer for Paseo. Triggers from
