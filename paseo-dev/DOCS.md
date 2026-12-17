@@ -16,7 +16,9 @@ parts; this page covers what is different.
 > agents get passwordless `sudo` (root inside the container) and the add-on's environment, including
 > the password and API keys you set. Only point `repo` and `ref` at code from your own fork that
 > you have looked at. Do not put a ref from somebody else's repository, or an unreviewed pull
-> request, here.
+> request, here. The install and build steps run as the unprivileged `paseo` user with a clean
+> environment (no API keys, no Supervisor token, and a scratch home instead of `/data/home`), but the
+> daemon you then start has the same access as in the production add-on.
 
 ## Testing a branch, step by step
 
@@ -57,8 +59,9 @@ panel shows the failure. Only if there is no earlier build does the add-on stop,
 `ERROR: there is no Paseo build to start`.
 
 `ref` can be a branch, a tag or a **full** 40-character commit SHA; an abbreviated SHA is not
-accepted by `git fetch`. `repo` must be an `https://` URL of a public repository (private repositories
-are not supported: the build has no credentials).
+accepted by `git fetch`. `repo` must be an `https://` URL of a public repository, without credentials in it (private
+repositories are not supported: the build has no credentials). The add-on needs about 8 GB of free
+storage to start a build and says so in the log when it does not have it.
 
 ## What is running
 
