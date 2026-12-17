@@ -1,0 +1,65 @@
+configuration:
+  repo:
+    name: Repository
+    description: >-
+      https:// URL of the git repository to build Paseo from. Defaults to your fork. This add-on runs
+      whatever code is on the chosen ref, with the add-on's permissions, so only use repositories you
+      trust.
+  ref:
+    name: Ref (branch, tag or commit)
+    description: >-
+      Branch, tag or full 40-character commit SHA to build, for example fm/paseo-upload-limit. A restart
+      builds only when this now points at a commit that has not been built yet. An abbreviated SHA does
+      not work.
+  rebuild_on_start:
+    name: Rebuild on every start
+    description: >-
+      Build again on the next start even if the ref still points at an already built commit (for
+      example after changing the add-on or when a build looks broken). Turn it off again afterwards:
+      a build takes several minutes.
+  auto_update:
+    name: Update agent CLIs on start
+    description: >-
+      Move Claude Code, Codex, OpenCode, Grok and agy to their newest releases whenever the add-on
+      starts. Turn this off to keep the installed ones. agy updates itself when it runs, so this
+      does not pin it. The Paseo daemon itself always comes from the repo and ref above.
+  password:
+    name: Password
+    description: >-
+      Password for every client (web UI, sidebar, phone app). Leave empty to generate one on first
+      start; it is saved here.
+  external_url:
+    name: External URL (optional)
+    description: >-
+      HTTPS address of this add-on's daemon behind your reverse proxy. When set, the sidebar panel
+      also frames it; when empty the panel only shows what is running and links to the daemon port.
+  hostnames:
+    name: Allowed hostnames
+    description: >-
+      Extra Host headers the daemon accepts (DNS-rebinding guard), for example the name your reverse
+      proxy serves. IPs and localhost are always allowed.
+  trusted_proxies:
+    name: Trusted proxies
+    description: Proxies whose X-Forwarded-* headers are trusted.
+  workspace_dir:
+    name: Workspace directory
+    description: >-
+      Directory the daemon starts in; put repositories here. The default is inside this add-on's own
+      storage, which the production Paseo add-on cannot see and which has no access to /share.
+  claude_code_oauth_token:
+    name: Claude Code OAuth token
+    description: Optional CLAUDE_CODE_OAUTH_TOKEN for Claude Code.
+  anthropic_api_key:
+    name: Anthropic API key
+    description: Optional ANTHROPIC_API_KEY.
+  openai_api_key:
+    name: OpenAI API key
+    description: Optional OpenAI key for Codex.
+  env_vars:
+    name: Environment variables
+    description: Extra environment variables for the daemon, agents and terminals.
+  apt_packages:
+    name: System packages (apt)
+    description: >-
+      Debian packages to install with apt-get on every start, before the daemon launches. A failed
+      install is logged and does not stop the add-on.
