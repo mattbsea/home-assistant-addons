@@ -4,7 +4,7 @@
 
 Multi-add-on Home Assistant Supervisor repository. Each add-on lives in its own directory with `config.yaml`, `Dockerfile`, `build.yaml`, `run.sh`, `DOCS.md`, `CHANGELOG.md`.
 
-**Add-ons:** `claude-terminal/` (flagship, Node.js + shell), `claude-terminal-dev/` (dev build), `fleet-telemetry/` (Python/FastAPI), `teslausb-viewer/` (Python/FastAPI), `omni-route/` (Node.js/Next.js), `rustdesk-server/`, `rustdesk-web/`, `pai/`, `opencode-serve/`, `portainer-mcp/`, `playwright-mcp/`, `paseo-hub/`, `nginx-proxy-manager-mcp/`, `github-runner/`, `food-tracker/`, `plex-dvb/`
+**Add-ons:** `claude-terminal/` (flagship, Node.js + shell), `claude-terminal-dev/` (dev build), `fleet-telemetry/` (Python/FastAPI), `teslausb-viewer/` (Python/FastAPI), `omni-route/` (Node.js/Next.js), `rustdesk-server/`, `rustdesk-web/`, `pai/`, `opencode-serve/`, `portainer-mcp/`, `playwright-mcp/`, `paseo-dev/`, `paseo-hub/`, `nginx-proxy-manager-mcp/`, `github-runner/`, `food-tracker/`, `plex-dvb/`
 
 ## Dev environment
 
@@ -25,6 +25,7 @@ Each add-on has its own test setup. There is no repo-wide test runner.
 | `claude-terminal` | `cd claude-terminal/web-terminal && npm test` | Node.js built-in `node:test` |
 | `fleet-telemetry` | `cd fleet-telemetry && uv run pytest` | pytest (uv venv, `tests/conftest.py` adds `webapp/` to `sys.path`) |
 | `teslausb-viewer` | `cd teslausb-viewer && bash tests/run.sh` | Custom runner: creates uv venv + fake ffmpeg + sample tree, runs pytest modules sequentially |
+| `paseo`, `paseo-dev` | `for t in paseo/tests/*.test.sh paseo-dev/tests/*.test.sh; do bash "$t"; done` | Plain bash scripts with fake installers / a fake git monorepo; no network |
 
 **No lint/typecheck tooling is configured** in this repo (no eslint, ruff, mypy, tsc). The only lint tool is `hadolint` for Dockerfiles.
 
@@ -49,6 +50,7 @@ Bump `version:` in `config.yaml` on every change. Home Assistant Supervisor cach
 ## Key architectural notes
 
 - **claude-terminal:** Express + xterm.js + node-pty web terminal (`web-terminal/server.js`). Tabs configured via `CLAUDE_TAB_CONFIG` env var (JSON). Uses nvm's Node 24 (installed at build time). `/home/claude` is symlinked to `/data/home` at runtime for persistence.
+- **paseo-dev:** Copy of `paseo/` (the pieces are copied, not shared: add-ons build independently, so keep `install.sh`'s provider functions, `apt-install.sh`, `web/`, `ingress/` and the Dockerfile tooling in sync by hand when `paseo/` changes). The daemon is built from the `repo`/`ref` options by `build-fork.sh` on start into `/data/paseo-dev/builds/<sha>` (slimmed with upstream's `scripts/trace-daemon.mjs`; the temporary full tree needs about 6 GB; excluded from backups) and only rebuilt when the commit changes. Slug `paseo_dev`, port 6768, no `map:`. Tests: `bash paseo-dev/tests/build-fork.test.sh` (fake monorepo, no network) plus the copied `*-install.test.sh`.
 - **fleet-telemetry:** Multi-stage Dockerfile (pulls upstream Tesla binary + builds `tesla-http-proxy` from Go source). Python webapp under `webapp/`. Configured via built-in setup wizard, not config.yaml options.
 - **teslausb-viewer:** FastAPI app under `app/`. Uses `uv` for Python dependency management. Ingress on 8099, upload API on 8101 (port-restricted).
 - **food-tracker:** Bun app built from its own repo (`mattbsea/nutrition-mcp`) at the full commit SHA `APP_REF` in `build.yaml`; bump `APP_REF` and `version:` together. Bun 1.4.4 is copied from the `oven/bun` image (pinned by digest). No ingress, one port (8080 in the container, 18440 on the host), `backup: cold` because SQLite runs in WAL mode. Keys are generated into `/data/keys.json`; `show-keys` prints them. `run.sh` honours `FOOD_TRACKER_APP_DIR` / `FOOD_TRACKER_DATA_DIR` so it can be dry-run with a stubbed bashio.
