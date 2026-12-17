@@ -14,7 +14,7 @@ const path = require("node:path");
 
 // 8099 is what config.yaml declares as ingress_port; the override is only for running it on a dev host.
 const PORT = Number(process.env.PASEO_PANEL_PORT) || 8099;
-const DAEMON_PORT = 6768;
+const DAEMON_PORT = Number(process.env.PASEO_DAEMON_PORT) || 6768;
 const DEV_ROOT = process.env.PASEO_DEV_ROOT || "/data/paseo-dev";
 // Supervisor's ingress proxy is the only client this port should serve.
 const INGRESS_PEER = "172.30.32.2";
@@ -29,6 +29,39 @@ function readStatus() {
   } catch {
     return null;
   }
+}
+
+// While a build runs the page reloads itself, so the progress is live.
+const REFRESH_SECONDS = 5;
+const LOG_TAIL_LINES = 20;
+
+// The last lines of the build log, safe to show: control characters and ANSI escapes removed, long
+// lines cut. Escaped by the caller.
+function readLogTail() {
+  try {
+    const raw = fs.readFileSync(path.join(DEV_ROOT, "last-build.log"), "utf8").slice(-16384);
+    return raw
+      .replace(/\u001b\[[0-9;?]*[ -\/]*[@-~]/g, "")
+      .split(/\r\n|\r|\n/)
+      .map((line) => line.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 300))
+      .filter((line) => line.trim() !== "")
+      .slice(-LOG_TAIL_LINES)
+      .join("\n");
+  } catch {
+    return "";
+  }
+}
+
+// Is the daemon answering? Only then is it framed, so the panel never shows a broken iframe.
+function daemonUp() {
+  return new Promise((resolve) => {
+    const req = http.get({ host: "127.0.0.1", port: DAEMON_PORT, path: "/api/health", timeout: 1500 }, (res) => {
+      res.resume();
+      resolve(res.statusCode >= 200 && res.statusCode < 500);
+    });
+    req.on("timeout", () => req.destroy());
+    req.on("error", () => resolve(false));
+  });
 }
 
 function externalUrl() {
@@ -70,7 +103,7 @@ function commitLink(repo, commit) {
 
 function statusHtml(status) {
   if (!status) {
-    return `<p class="warn">No build status yet: the add-on has not finished its first start. See the add-on Log.</p>`;
+    return `<p class="hint">Starting: no build status yet. This page refreshes by itself; see the add-on Log.</p>`;
   }
   const running = status.running || {};
   const requested = status.requested || {};
@@ -82,6 +115,11 @@ function statusHtml(status) {
     ["Paseo version", running.paseoVersion || ""],
     ["Built", running.builtAt || ""],
   ];
+  const wanted = status.state === "building" ? requested : null;
+  if (wanted) {
+    rows.splice(1, 0, ["Building", [wanted.repo, wanted.ref, wanted.commit ? wanted.commit.slice(0, 12) : ""].filter(Boolean).join(" @ ")]);
+    if (wanted.startedAt) rows.push(["Started", wanted.startedAt]);
+  }
   let html = "<table>" + rows
     .map(([k, v]) => `<tr><th>${escapeHtml(k)}</th><td>${k === "Commit" ? v : escapeHtml(v || "")}</td></tr>`)
     .join("") + "</table>";
@@ -91,17 +129,27 @@ function statusHtml(status) {
       html += `<p class="warn">Requested ${escapeHtml(requested.repo)} @ ${escapeHtml(requested.ref)}, still running the build above.</p>`;
     }
   }
+  if (status.state === "building") {
+    html += `<p class="hint">Building from source: a first build takes 10-20 minutes. The web UI appears here when it is ready.</p>`;
+    const tail = readLogTail();
+    if (tail) html += `<pre>${escapeHtml(tail)}</pre>`;
+  }
   return html;
 }
 
-function page(req) {
+async function page(req) {
   const status = readStatus();
+  const up = await daemonUp();
+  // Refresh while there is nothing to frame yet (starting, building, or the daemon coming up).
+  const refresh = !up && (!status || status.state === "building" || status.state === "ok" || status.state === "failed");
   const external = externalUrl();
   const direct = directUrl(req);
   const links = [];
   if (external) links.push(`<a href="${escapeHtml(setupUrl(external))}" target="_blank" rel="noopener">Open ${escapeHtml(external.host)} &#8599;</a>`);
   if (direct) links.push(`<a href="${escapeHtml(setupUrl(direct))}" target="_blank" rel="noopener">Open ${escapeHtml(direct.host)} (direct, no HTTPS) &#8599;</a>`);
-  const frame = external
+  const frame = external && !up
+    ? `<p class="hint">The Paseo daemon is not answering yet; the web UI is framed here once it is.</p>`
+    : external
     ? `<iframe src="${escapeHtml(setupUrl(external))}" allow="clipboard-read; clipboard-write; microphone; fullscreen" title="Paseo Dev"></iframe>`
     : `<p class="hint">Set the <code>external_url</code> option to frame the web UI here. Without it, use the link above.</p>`;
   return `<!doctype html>
@@ -110,6 +158,7 @@ function page(req) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Paseo Dev</title>
+${refresh ? `<meta http-equiv="refresh" content="${REFRESH_SECONDS}">` : ""}
 <style>
   html, body { margin: 0; height: 100%; background: #0b0b0c; color: #ddd; font: 14px/1.4 sans-serif; }
   body { display: flex; flex-direction: column; }
@@ -121,6 +170,7 @@ function page(req) {
   a { color: #8ab4f8; }
   .links a { margin-right: 14px; }
   .warn { color: #f2b8b5; margin: 6px 0 0; }
+  pre { margin: 8px 0 0; max-height: 40vh; overflow: auto; background: #151517; padding: 8px; font-size: 12px; white-space: pre-wrap; word-break: break-all; }
   .hint { color: #999; padding: 14px; }
   iframe { border: 0; width: 100%; flex: 1; display: block; }
 </style>
@@ -136,7 +186,7 @@ ${frame}
 </html>`;
 }
 
-const server = http.createServer((req, res) => {
+const server = http.createServer(async (req, res) => {
   const peer = (req.socket.remoteAddress || "").replace(/^::ffff:/, "");
   if (peer !== INGRESS_PEER && peer !== "127.0.0.1") {
     res.writeHead(403, { "Content-Type": "text/plain" });
@@ -151,7 +201,12 @@ const server = http.createServer((req, res) => {
     return;
   }
   res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
-  res.end(page(req));
+  try {
+    res.end(await page(req));
+  } catch (err) {
+    console.error(`[paseo-dev] sidebar panel error: ${err && err.message}`);
+    res.end("<!doctype html><p>Paseo Dev panel error; see the add-on Log.</p>");
+  }
 });
 
 server.listen(PORT, "0.0.0.0", () => {

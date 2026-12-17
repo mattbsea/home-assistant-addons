@@ -1,7 +1,7 @@
 ---
 name: "Paseo Dev"
 description: "Paseo daemon + web UI built from a git ref of your own fork, to test new features and experimental branches next to the production Paseo add-on"
-version: "0.1.0"
+version: "0.1.1"
 slug: "paseo_dev"
 init: false
 
