@@ -138,8 +138,10 @@ Both add-ons can run at once, but each runs agents, so mind the memory of the ho
 
 ## Storage
 
-- `/data/paseo-dev` — the git cache, the current and previous build (each reduced to the files the daemon loads; the temporary full build tree needs about 6 GB), `status.json` and `last-build.log`. Excluded from backups (`backup_exclude`):
-  it is rebuilt from the ref on start.
+- `/data/paseo-dev` — the git cache, the current and previous build (each reduced to the files the
+  daemon loads, about 150 MB; the temporary full build tree needs about 6 GB), `status.json` and
+  `last-build.log`. Excluded from backups (`backup_exclude`): it is rebuilt from the ref on start, so
+  the first start after restoring a backup or reinstalling builds again (10-20 minutes).
 - `/data/home` — Paseo state (`.paseo`), agent logins and config, the agent CLIs, caches. Included
   in backups; treat them as sensitive.
 - `/data/workspace` — the default workspace.
