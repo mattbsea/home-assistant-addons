@@ -27,6 +27,8 @@ SERVER_ENTRY_FILE="${PASEO_SERVER_ENTRY_FILE:-/etc/paseo-server-entry}"
 WEB_ASSETS="${PASEO_WEB_ASSETS:-/opt/paseo-addon/web}"
 SERVER_ENTRY_REL="packages/server/dist/scripts/supervisor-entrypoint.js"
 WEB_UI_REL="packages/server/dist/server/web-ui"
+# Free space a build needs; PASEO_DEV_MIN_FREE_MB lowers it for tests.
+MIN_FREE_MB="${PASEO_DEV_MIN_FREE_MB:-8192}"
 
 REPO="${1:-}"
 REF="${2:-}"
@@ -55,11 +57,17 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# A URL with user:password@ is rejected below, but it must not be logged or stored on the way.
+mask_url() {
+    printf '%s' "${1//\/\/*@/\/\/***@}"
+}
+
 # --- Input checks --------------------------------------------------------------------------------
 # Both end up as git arguments, so only plain URL / ref characters are allowed and neither can look
-# like an option or climb out of a directory.
+# like an option or climb out of a directory. No '@' in the repo: a user:password@ URL would be logged
+# and written to status.json, and the build has no use for credentials.
 valid_repo() {
-    [[ "$1" =~ ^https://[A-Za-z0-9._~:/@%+-]+$ ]] && [[ "$1" != *..* ]]
+    [[ "$1" =~ ^https://[A-Za-z0-9._~:/%+-]+$ ]] && [[ "$1" != *..* ]]
 }
 valid_ref() {
     [[ "$1" =~ ^[A-Za-z0-9._/+@-]+$ ]] && [[ "$1" != -* ]] && [[ "$1" != *..* ]] && [[ "$1" != */ ]]
@@ -79,7 +87,7 @@ write_status() {
     fi
     mkdir -p "${DEV_ROOT}"
     jq -n --arg state "${state}" --arg error "${error}" \
-        --arg wantRepo "${REPO}" --arg wantRef "${REF}" \
+        --arg wantRepo "$(mask_url "${REPO}")" --arg wantRef "${REF}" \
         --arg repo "${run_repo}" --arg ref "${run_ref}" --arg commit "${run_commit}" \
         --arg builtAt "${built_at}" --arg version "${version}" \
         --arg updatedAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
@@ -155,13 +163,18 @@ patch_web_ui() {
 # Build the fetched commit in TMP_DIR. Returns non-zero with a reason in BUILD_ERROR.
 BUILD_ERROR=""
 build_commit() {
-    local commit="$1" short="${1:0:12}" npm_cache
+    local commit="$1" short="${1:0:12}" npm_cache free_mb
     TMP_DIR="${DEV_ROOT}/.tmp-${short}.$$"
     rm -rf "${TMP_DIR}"
     mkdir -p "${TMP_DIR}"
     [ "$(id -u)" -ne 0 ] || chown paseo:paseo "${TMP_DIR}"
     : > "${BUILD_LOG}"
 
+    free_mb="$(df -Pm "${DEV_ROOT}" | awk 'NR==2 {print $4}')"
+    if [ "${free_mb:-0}" -lt "${MIN_FREE_MB}" ]; then
+        BUILD_ERROR="only ${free_mb:-0} MB free in ${DEV_ROOT}; a build needs about ${MIN_FREE_MB} MB (the full tree is ~6 GB before it is reduced). Free some space and restart."
+        return 1
+    fi
     log "Building ${REPO} @ ${REF} (${commit}). A first build installs about 2 GB of npm packages and takes 10-20 minutes; later restarts reuse it."
     if ! as_paseo git --git-dir="${DEV_ROOT}/git" archive --format=tar "${commit}" | as_paseo tar -x -C "${TMP_DIR}"; then
         BUILD_ERROR="could not unpack ${commit} from the fetched repository"
@@ -173,7 +186,12 @@ build_commit() {
     # meaningless without a .git directory. ONNXRUNTIME_NODE_INSTALL=skip avoids a large optional
     # download the daemon does not need.
     local rc
-    as_paseo env ONNXRUNTIME_NODE_INSTALL=skip NPM_CONFIG_CACHE="${npm_cache}" CI=1 \
+    # The fork's install scripts and build run with a clean environment and a scratch HOME: not the
+    # agent API keys and tokens from the add-on options, and not the home with the agent logins.
+    mkdir -p "${TMP_DIR}/.home"
+    [ "$(id -u)" -ne 0 ] || chown paseo:paseo "${TMP_DIR}/.home"
+    as_paseo env -i PATH="${PATH}" HOME="${TMP_DIR}/.home" LANG=C.UTF-8 TMPDIR="${TMP_DIR}/.home" \
+        ONNXRUNTIME_NODE_INSTALL=skip NPM_CONFIG_CACHE="${npm_cache}" CI=1 \
         bash -e -c '
         cd "$1"
         jq "del(.scripts.prepare)" package.json > package.json.new
@@ -235,10 +253,10 @@ fi
 mkdir -p "${DEV_ROOT}/builds"
 [ "$(id -u)" -ne 0 ] || chown paseo:paseo "${DEV_ROOT}" "${DEV_ROOT}/builds"
 
-log "Repository: ${REPO}"
+log "Repository: $(mask_url "${REPO}")"
 log "Ref:        ${REF}"
 if ! valid_repo "${REPO}"; then
-    fail "the repo option must be an https:// URL without spaces or '..' (got '${REPO}')."
+    fail "the repo option must be an https:// URL without spaces or '..' (got '$(mask_url "${REPO}")')."
 fi
 if ! valid_ref "${REF}"; then
     fail "the ref option must be a branch, tag or full commit SHA (letters, digits and . _ / + @ -), not starting with '-' (got '${REF}')."
@@ -272,17 +290,22 @@ else
     fi
     slim_build
     patch_web_ui "${TMP_DIR}"
-    rm -rf "${TMP_DIR}/.npm-cache"
+    rm -rf "${TMP_DIR}/.npm-cache" "${TMP_DIR}/.home"
     VERSION="$(node -p "require('${TMP_DIR}/package.json').version" 2>/dev/null || true)"
     jq -n --arg repo "${REPO}" --arg ref "${REF}" --arg commit "${COMMIT}" --arg version "${VERSION}" \
         --arg builtAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
         '{repo: $repo, ref: $ref, commit: $commit, version: $version, builtAt: $builtAt}' \
         > "${TMP_DIR}/.build-info.json"
     # Moved into place only once complete, so a half-built tree is never picked up.
-    rm -rf "${TARGET:?}"
+    # A rebuild of the commit that is running replaces the directory `current` points at: move the old
+    # one aside first and put it back if the new one cannot be moved in.
+    rm -rf "${TARGET}.old"
+    [ ! -e "${TARGET}" ] || mv "${TARGET}" "${TARGET}.old"
     if ! mv "${TMP_DIR}" "${TARGET}"; then
+        [ ! -e "${TARGET}.old" ] || mv "${TARGET}.old" "${TARGET}"
         fail "could not move the finished build into ${TARGET}."
     fi
+    rm -rf "${TARGET}.old"
     TMP_DIR=""
     log "Built ${COMMIT:0:12} (Paseo ${VERSION:-unknown})."
 fi

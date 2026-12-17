@@ -11,6 +11,8 @@
   (`npm ci`, `build:server`, `build:daemon-web-ui`) as the `paseo` user, into `/data/paseo-dev`.
   A restart rebuilds only when the ref now points at a commit with no finished build; `rebuild_on_start`
   forces one. The current and the previous build are kept.
+- The fork's install and build run as `paseo` with a clean environment and a scratch home (no API keys, no
+  Supervisor token, no agent logins), after a free-space check; `repo` URLs with credentials are refused.
 - A failed fetch or build is reported in the log and the sidebar panel and keeps the previous good
   build running; with none, the add-on stops with the reason.
 - The log prints the repo, ref and resolved commit SHA on every start; the sidebar panel shows the

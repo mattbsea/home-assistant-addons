@@ -14,7 +14,7 @@ URL="https://example.test/fork/paseo"
 
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.${SRC}.insteadOf" GIT_CONFIG_VALUE_0="${URL}"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.test GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test
-export PASEO_DEV_ROOT="${ROOT}/dev" PASEO_SERVER_ENTRY_FILE="${ROOT}/entry" PASEO_WEB_ASSETS="${HERE}/../web"
+export PASEO_DEV_ROOT="${ROOT}/dev" PASEO_SERVER_ENTRY_FILE="${ROOT}/entry" PASEO_WEB_ASSETS="${HERE}/../web" PASEO_DEV_MIN_FREE_MB=1
 
 ok_pkg() {
     cat <<JSON
@@ -105,8 +105,36 @@ for bad in "-oops" "a..b" "a b" 'a;b' '$(x)' "x/"; do
 done
 OUT="$(bash "${HERE}/../build-fork.sh" "http://example.test/x" main false 2>&1)"; RC=$?
 check "a non-https repo is rejected" "$(has "repo option must be an https:// URL"; echo $?)"
+OUT="$(bash "${HERE}/../build-fork.sh" "https://user:secret@example.test/x" main false 2>&1)"; RC=$?
+check "a repo URL with credentials is rejected, and the secret is neither logged nor stored" "$(has "repo option must be an https:// URL" && ! has "secret" && ! grep -q secret "${PASEO_DEV_ROOT}/status.json"; echo $?)"
 OUT="$(bash "${HERE}/../build-fork.sh" "https://example.test/x y" main false 2>&1)"; RC=$?
 check "a repo URL with a space is rejected" "$(has "repo option must be an https:// URL"; echo $?)"
+
+# The build must not see the add-on's secrets: its environment is scrubbed.
+rm -rf "${PASEO_DEV_ROOT}"
+git -C "${SRC}" checkout -q feature
+cat > "${SRC}/package.json" <<'JSON'
+{"name":"fake-paseo","version":"3.0.0","scripts":{
+"build:server":"mkdir -p packages/server/dist/scripts && echo 'process.exit(0)' > packages/server/dist/scripts/supervisor-entrypoint.js && env > env-dump.txt",
+"build:daemon-web-ui":"mkdir -p packages/server/dist/server/web-ui && echo '<html><head></head></html>' > packages/server/dist/server/web-ui/index.html"}}
+JSON
+cat > "${SRC}/scripts/trace-daemon.mjs" <<'TRACE'
+console.log("packages/server/dist/scripts/supervisor-entrypoint.js\nenv-dump.txt\n");
+TRACE
+git -C "${SRC}" checkout -q -b envcheck2
+C4="$(commit envcheck)"
+ANTHROPIC_API_KEY=sk-test-secret OPENAI_API_KEY=sk-other-secret SUPERVISOR_TOKEN=tok build envcheck2
+check "the fork's build does not see API keys or the Supervisor token" "$([ "${RC}" -eq 0 ] && [ -s "${PASEO_DEV_ROOT}/current/env-dump.txt" ] && ! grep -q "secret\|SUPERVISOR\|ANTHROPIC\|OPENAI" "${PASEO_DEV_ROOT}/current/env-dump.txt"; echo $?)"
+check "...and runs with a scratch HOME, not the caller's" "$(grep -q '^HOME=.*/\.home$' "${PASEO_DEV_ROOT}/current/env-dump.txt"; echo $?)"
+
+# Rebuilding the commit that is running swaps the directory `current` points at.
+rm -rf "${PASEO_DEV_ROOT}"; build envcheck2
+build envcheck2 true
+check "rebuild of the running commit replaces it, leaves no .old and still starts" "$([ "${RC}" -eq 0 ] && [ "$(status .state)" = ok ] && [ -f "${PASEO_DEV_ROOT}/current/packages/server/dist/scripts/supervisor-entrypoint.js" ] && [ ! -e "${PASEO_DEV_ROOT}/builds/${C4}.old" ]; echo $?)"
+
+# Too little free space is reported clearly, with the previous build kept.
+PASEO_DEV_MIN_FREE_MB=99999999 build main
+check "too little free space fails clearly and keeps the running build" "$(has "MB free in" && [ "$(status .running.commit)" = "${C4}" ]; echo $?)"
 
 # Nothing to fall back to: a broken first build must fail the start.
 rm -rf "${PASEO_DEV_ROOT}" "${PASEO_SERVER_ENTRY_FILE}"
