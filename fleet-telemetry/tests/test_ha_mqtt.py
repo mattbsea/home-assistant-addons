@@ -8,7 +8,8 @@ VIN = "7SAYGDEE3PF000000"
 
 
 def test_every_curated_field_has_an_entity():
-    covered = {spec.get("field", key) for key, spec in ha_mqtt.ENTITIES.items()}
+    covered = {spec.get("field", key) for key, spec in ha_mqtt.ENTITIES.items()} | \
+        set(ha_mqtt.ha_controls.STATE_FIELDS)
     missing = set(fields.TELEMETRY_FIELDS) - covered
     assert not missing, f"curated roster fields without a Home Assistant entity: {sorted(missing)}"
 
@@ -18,8 +19,8 @@ def test_discovery_points_at_the_binarys_topics():
     soc = disc["homeassistant/sensor/ft_7saygdee3pf000000/soc/config"]
     assert soc["state_topic"] == f"telemetry/{VIN}/v/Soc"
     assert soc["unit_of_measurement"] == "%" and soc["device_class"] == "battery"
-    assert soc["default_entity_id"] == "sensor.tesla_telemetry_soc"
-    assert soc["device"]["name"] == "DoodleMobile Telemetry"
+    assert soc["default_entity_id"] == "sensor.doodlemobile_telemetry_soc"
+    assert soc["device"]["name"] == "DoodleMobile"
     assert soc["availability"] == [{"topic": "telemetry/_addon/status"}]
     # location is a GPS device_tracker reading the JSON object as attributes
     loc = disc["homeassistant/device_tracker/ft_7saygdee3pf000000/location/config"]
@@ -40,7 +41,7 @@ def test_unique_ids_and_entity_ids_are_unique():
 
 
 def test_roster_limits_entities():
-    disc = ha_mqtt.build_discovery(VIN, "Car", roster={"Soc", "DoorState"})
+    disc = ha_mqtt.build_discovery(VIN, "Car", roster={"Soc", "DoorState"}, controls=False)
     keys = {t.split("/")[3] for t in disc}
     assert keys == {"soc", "connected"} | {f"door_state_{k}" for k in
                                            ("driver_front", "passenger_front", "driver_rear",
@@ -61,15 +62,27 @@ def test_broker_settings_explicit_and_discovered():
     assert ha_mqtt.broker_settings({"broker": ""}, discover=lambda: None) is None
 
 
+def test_vehicle_name_prefers_telemetry_then_fleet_then_none():
+    assert ha_mqtt.vehicle_name({"VehicleName": "Red Car"}, "Old", VIN) == "Red Car"
+    assert ha_mqtt.vehicle_name({}, "DoodleMobile", VIN) == "DoodleMobile"
+    assert ha_mqtt.vehicle_name({}, VIN, VIN) is None          # Store falls back to the VIN itself
+    assert ha_mqtt.slug("Doodle Mobile!") == "doodle_mobile"
+
+
 class FakeStore:
-    def __init__(self, vins):
+    def __init__(self, vins, name="DoodleMobile", snap=None):
         self._vins = vins
+        self.name = name
+        self.snap = snap or {}
 
     def vins(self):
         return list(self._vins)
 
     def display_name(self, vin):
-        return "DoodleMobile"
+        return self.name
+
+    def snapshot(self, vin):
+        return dict(self.snap)
 
 
 class FakeClient:
@@ -91,7 +104,7 @@ class FakeClient:
         pass
 
 
-def _publisher(cfg, store):
+def _publisher(cfg, store, commands=None, clock=None):
     made = []
 
     def factory(broker, **kw):
@@ -102,7 +115,8 @@ def _publisher(cfg, store):
 
     pub = ha_mqtt.DiscoveryPublisher(
         store, lambda: cfg, client_factory=factory, log=lambda m: None,
-        discover=lambda: {"host": "core-mosquitto", "port": 1883, "username": "", "password": ""})
+        discover=lambda: {"host": "core-mosquitto", "port": 1883, "username": "", "password": ""},
+        commands=commands, **({"clock": clock} if clock else {}))
     return pub, made
 
 
@@ -127,7 +141,7 @@ def test_publisher_announces_once_after_connect_and_again_after_ha_restart():
     assert client.kw["will"] == ("telemetry/_addon/status", "offline")
     pub._on_connect(client, None, {}, 0)         # broker accepted
     assert ("telemetry/_addon/status", "online", True) in client.published
-    assert client.subscribed == ["homeassistant/status"]
+    assert client.subscribed == ["homeassistant/status", "telemetry/+/cmd/+"]
     client.published.clear()
     pub.tick()
     configs = [p for p in client.published if p[0].endswith("/config")]
@@ -170,3 +184,43 @@ def test_publisher_disconnects_when_turned_off():
     pub.tick()
     assert client.stopped
     assert ("telemetry/_addon/status", "offline", True) in client.published
+
+
+def test_device_waits_for_the_cars_name_then_falls_back():
+    now = {"t": 1000.0}
+    store = FakeStore([VIN], name=VIN)                 # name not known yet
+    pub, made = _publisher({"backends": {"mqtt": {"enabled": True}}}, store, clock=lambda: now["t"])
+    pub.tick()
+    client = made[0]
+    pub._on_connect(client, None, {}, 0)
+    client.published.clear()
+    pub.tick()
+    assert not [p for p in client.published if p[0].endswith("/config")]
+    store.snap = {"VehicleName": "DoodleMobile"}       # the car reports its name
+    pub.tick()
+    names = {json.loads(p)["device"]["name"] for t, p, _r in client.published if t.endswith("/config")}
+    assert names == {"DoodleMobile"}
+    # a car that never reports a name is announced under its VIN after the wait
+    store2 = FakeStore([VIN], name=VIN)
+    pub2, made2 = _publisher({"backends": {"mqtt": {"enabled": True}}}, store2, clock=lambda: now["t"])
+    pub2.tick()
+    pub2._on_connect(made2[0], None, {}, 0)
+    pub2.tick()
+    now["t"] += ha_mqtt.NAME_WAIT_SECS + 1
+    pub2.tick()
+    names = {json.loads(p)["device"]["name"] for t, p, _r in made2[0].published if t.endswith("/config")}
+    assert names == {"Tesla 000000"}
+
+
+def test_renaming_the_car_reannounces_with_the_new_device_name():
+    store = FakeStore([VIN], snap={"VehicleName": "Old Name"})
+    pub, made = _publisher({"backends": {"mqtt": {"enabled": True}}}, store)
+    pub.tick()
+    client = made[0]
+    pub._on_connect(client, None, {}, 0)
+    pub.tick()
+    client.published.clear()
+    store.snap = {"VehicleName": "New Name"}
+    pub.tick()
+    names = {json.loads(p)["device"]["name"] for t, p, _r in client.published if t.endswith("/config")}
+    assert names == {"New Name"}

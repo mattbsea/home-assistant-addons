@@ -18,10 +18,13 @@ import threading
 import time
 import urllib.request
 
+import queue
+
 import fields
+from app.sinks import ha_controls
 
 DEFAULT_DISCOVERY_PREFIX = "homeassistant"
-DEFAULT_ENTITY_PREFIX = "tesla_telemetry"
+NAME_WAIT_SECS = 600   # wait this long for the car's own name before falling back to its VIN
 ADDON_STATUS_SUFFIX = "_addon/status"   # <topic_base>/_addon/status: online/offline (LWT)
 
 # --- value templates -----------------------------------------------------------------------------
@@ -218,23 +221,40 @@ def _node(vin):
     return f"ft_{re.sub(r'[^A-Za-z0-9_-]', '_', vin).lower()}"
 
 
-def device_block(vin, display_name):
+def slug(name):
+    s = re.sub(r"[^a-z0-9]+", "_", (name or "").lower()).strip("_")
+    return s or "tesla"
+
+
+def vehicle_name(snapshot, display_name, vin):
+    """The car's own name: the VehicleName telemetry field, else the Fleet API display name; None
+    while neither is known (the Store reports the VIN itself as the display name until it is)."""
+    for n in (snapshot.get("VehicleName"), display_name):
+        if isinstance(n, str) and n.strip() and n.strip() != vin:
+            return n.strip()
+    return None
+
+
+def device_block(vin, name):
     return {"identifiers": [f"fleet_telemetry_{vin}"],
-            "name": f"{display_name} Telemetry",
+            "name": name,
             "manufacturer": "Tesla",
             "model": "Fleet Telemetry",
             "serial_number": vin}
 
 
-def build_discovery(vin, display_name, *, topic_base="telemetry",
-                    discovery_prefix=DEFAULT_DISCOVERY_PREFIX, entity_prefix=DEFAULT_ENTITY_PREFIX,
-                    roster=None):
-    """Pure: return {discovery_topic: config_dict} for one vehicle.
+def build_discovery(vin, name, *, topic_base="telemetry",
+                    discovery_prefix=DEFAULT_DISCOVERY_PREFIX, entity_prefix=None,
+                    roster=None, controls=True):
+    """Pure: return {discovery_topic: config_dict} for one vehicle named `name`.
 
-    `roster` limits entities to the fields actually requested from the car (None = all known). The
-    connectivity sensor is always included."""
+    The device takes the car's name, and entity IDs start with "<car name>_telemetry_" (or
+    `entity_prefix`), so they never collide with the Tesla Fleet integration's "<car name>_" IDs.
+    `roster` limits sensors to the fields actually requested from the car (None = all known). The
+    connectivity sensor is always included, and the controls when `controls` is true."""
     node = _node(vin)
-    dev = device_block(vin, display_name)
+    dev = device_block(vin, name)
+    entity_prefix = entity_prefix or f"{slug(name)}_telemetry"
     avail = [{"topic": f"{topic_base}/{ADDON_STATUS_SUFFIX}"}]
     out = {}
     for key, spec in ENTITIES.items():
@@ -268,6 +288,12 @@ def build_discovery(vin, display_name, *, topic_base="telemetry",
         "availability": avail,
         "entity_category": "diagnostic",
     }
+    if controls:
+        out.update(ha_controls.build_controls(
+            vin, topic_base=topic_base, node=node, dev=dev, avail=avail,
+            discovery_prefix=discovery_prefix,
+            entity_id=lambda comp, key: f"{comp}.{entity_prefix}_{key}",
+            uid=lambda key: f"{node}_ctl_{key}"))
     return out
 
 
@@ -324,7 +350,7 @@ class DiscoveryPublisher:
     delete entities and their history."""
 
     def __init__(self, store, load_config, *, client_factory=None, interval=60, log=print,
-                 discover=supervisor_mqtt, roster_fn=None):
+                 discover=supervisor_mqtt, roster_fn=None, commands=None, clock=time.time):
         self.store = store
         self.load_config = load_config
         self.client_factory = client_factory or _paho_client
@@ -337,6 +363,13 @@ class DiscoveryPublisher:
         self._connected = False
         self._announced = {}          # vin -> {topic: payload}
         self._lock = threading.Lock()
+        self.commands = commands      # app.control.commands.CommandClient, or None (no controls)
+        self.clock = clock
+        self._first_seen = {}         # vin -> epoch first seen without a name
+        self._cmd_queue = queue.Queue()
+        self._controls_on = False
+        self._topic_base = "telemetry"
+        self._worker = None
 
     # paho callbacks ---------------------------------------------------------------------------
     def _on_connect(self, client, _userdata, _flags, rc, *_):
@@ -349,6 +382,7 @@ class DiscoveryPublisher:
             self._announced.clear()            # republish everything after any (re)connect
         client.publish(self._status_topic, "online", qos=1, retain=True)
         client.subscribe(f"{self._prefix}/status")
+        client.subscribe(f"{self._topic_base}/+/cmd/+")
         self.log("[ha-mqtt] connected; discovery will be (re)published")
 
     def _on_disconnect(self, *_a, **_k):
@@ -358,6 +392,55 @@ class DiscoveryPublisher:
         if msg.topic == f"{self._prefix}/status" and msg.payload in (b"online", "online"):
             with self._lock:
                 self._announced.clear()        # HA restarted: announce again on the next tick
+            return
+        parts = msg.topic.split("/")
+        base_len = len(self._topic_base.split("/"))
+        if (len(parts) == base_len + 3 and parts[base_len + 1] == "cmd"
+                and "/".join(parts[:base_len]) == self._topic_base):
+            if getattr(msg, "retain", False):
+                return                         # never replay a stale retained command
+            payload = msg.payload.decode("utf-8", "replace") if isinstance(msg.payload, bytes) else str(msg.payload)
+            self._cmd_queue.put((parts[base_len], parts[base_len + 2], payload))
+
+    # commands -----------------------------------------------------------------------------------
+    def handle_command(self, vin, key, payload):
+        """Run one Home Assistant command; returns the result dict that is published."""
+        result = {"command": key, "ok": False, "reason": "", "at": int(self.clock())}
+        if not self._controls_on or self.commands is None:
+            result["reason"] = "controls are turned off in the add-on"
+        elif vin not in self.store.vins():
+            result["reason"] = "unknown vehicle"
+        else:
+            handler = ha_controls.handler_for(key)
+            if handler is None:
+                result["reason"] = "unknown command"
+            else:
+                try:
+                    steps = handler(payload, self.store.snapshot(vin))
+                except ha_controls.Refused as exc:
+                    steps, result["reason"] = None, str(exc)
+                if steps is not None:
+                    ok, reason = True, "nothing to do" if not steps else ""
+                    for name, body in steps:
+                        if name == "wake_up":
+                            ok, reason = self.commands.wake(vin)
+                        else:
+                            ok, reason = self.commands.execute(vin, name, body)
+                        if not ok:
+                            break
+                    result.update(ok=ok, reason=reason)
+        if self._client is not None:
+            self._client.publish(f"{self._topic_base}/{vin}/cmd_result", json.dumps(result), qos=1, retain=True)
+        self.log(f"[ha-mqtt] command {key} for {vin[-6:]}: {'ok' if result['ok'] else result['reason']}")
+        return result
+
+    def _command_worker(self):
+        while True:
+            vin, key, payload = self._cmd_queue.get()
+            try:
+                self.handle_command(vin, key, payload)
+            except Exception as exc:          # one bad command must not stop the worker
+                self.log(f"[ha-mqtt] command error: {exc!r}")
 
     # main loop --------------------------------------------------------------------------------
     def tick(self):
@@ -368,6 +451,8 @@ class DiscoveryPublisher:
             self._stop()
             return
         topic_base = mq.get("topic_base") or "telemetry"
+        self._topic_base = topic_base
+        self._controls_on = self.commands is not None and mq.get("ha_commands", True) is not False
         self._prefix = mq.get("discovery_prefix") or DEFAULT_DISCOVERY_PREFIX
         self._status_topic = f"{topic_base}/{ADDON_STATUS_SUFFIX}"
         broker = broker_settings(mq, self.discover)
@@ -387,11 +472,17 @@ class DiscoveryPublisher:
         if not self._connected:
             return
         roster = self.roster_fn(cfg)
-        entity_prefix = mq.get("entity_prefix") or DEFAULT_ENTITY_PREFIX
+        entity_prefix = mq.get("entity_prefix") or None
         for vin in self.store.vins():
-            disc = build_discovery(vin, self.store.display_name(vin), topic_base=topic_base,
+            name = vehicle_name(self.store.snapshot(vin), self.store.display_name(vin), vin)
+            if name is None:
+                first = self._first_seen.setdefault(vin, self.clock())
+                if self.clock() - first < NAME_WAIT_SECS:
+                    continue                    # the car's name usually arrives within minutes
+                name = f"Tesla {vin[-6:]}"
+            disc = build_discovery(vin, name, topic_base=topic_base,
                                    discovery_prefix=self._prefix, entity_prefix=entity_prefix,
-                                   roster=roster)
+                                   roster=roster, controls=self._controls_on)
             payloads = {t: json.dumps(c, sort_keys=True) for t, c in disc.items()}
             with self._lock:
                 prev = self._announced.get(vin)
@@ -429,6 +520,8 @@ class DiscoveryPublisher:
             time.sleep(self.interval if self._connected or self._client is None else 5)
 
     def start(self):
+        self._worker = threading.Thread(target=self._command_worker, daemon=True)
+        self._worker.start()
         t = threading.Thread(target=self.run_forever, daemon=True)
         t.start()
         return t

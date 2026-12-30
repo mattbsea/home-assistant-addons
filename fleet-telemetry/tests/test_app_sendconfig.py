@@ -175,6 +175,9 @@ PRE_260 = frozenset({
     "SoftwareUpdateInstallationPercentComplete", "SoftwareUpdateVersion", "TimeToFullCharge",
     "TpmsHardWarnings", "TpmsPressureFl", "TpmsPressureFr", "TpmsPressureRl", "TpmsPressureRr",
     "TpmsSoftWarnings", "VehicleName", "VehicleSpeed", "Version",
+    # 1.0.44: state for the Home Assistant controls (enums 87, 88, 92, 93, 203, 204)
+    "SeatHeaterLeft", "SeatHeaterRight", "AutoSeatClimateLeft", "AutoSeatClimateRight",
+    "HvacSteeringWheelHeatLevel", "HvacSteeringWheelHeatAuto",
 })
 
 

@@ -3,24 +3,53 @@
 ## 1.0.44
 
 ### Added — Home Assistant entities over MQTT (discovery)
-- With the MQTT backend on, the add-on now publishes Home Assistant MQTT discovery for every field in
-  the requested roster, so Home Assistant creates a **"<car name> Telemetry"** device on its own: over 100
-  sensors, binary sensors and two GPS device trackers (location and destination), plus a
-  **Telemetry connected** sensor from the connectivity topic. The entities read the binary's own topics
-  (`<topic_base>/<VIN>/v/<Field>`); nothing is republished. Entity IDs start with `tesla_telemetry_`
-  (`backends.mqtt.entity_prefix`), so they never collide with the Tesla Fleet integration's.
+- With the MQTT backend on, the add-on publishes Home Assistant MQTT discovery for every field in the
+  requested roster. Home Assistant creates a device **named after the car** (the `VehicleName` the car
+  reports, else its Fleet API display name; it waits up to 10 minutes for one, then uses
+  "Tesla <last 6 of VIN>"). Renaming the car renames the device. It holds over 100 sensors, binary
+  sensors and two GPS device trackers (location and destination), plus **Telemetry connected** from the
+  connectivity topic. Sensors read the binary's own topics (`<topic_base>/<VIN>/v/<Field>`); nothing is
+  republished.
+- Entity IDs are `<car name>_telemetry_<field>` (override with `backends.mqtt.entity_prefix`), so they
+  never collide with the Tesla Fleet integration's `<car name>_<field>` IDs.
 - Units are the car's own (miles, mph, °C, bar, kWh, kW) with a device class, so Home Assistant shows
   them in your unit system. Enum values lose Tesla's prefix (`DetailedChargeStateCharging` → `Charging`).
   `DoorState` becomes six binary sensors (four doors, frunk, trunk).
 - Discovery is re-sent after a broker reconnect and when Home Assistant restarts
   (`homeassistant/status` → `online`). A field removed in the field editor has its entity removed.
-  Turning MQTT off leaves the entities in place (shown unavailable through the add-on's
+  Turning MQTT off leaves the entities in place (unavailable through the add-on's
   `<topic_base>/_addon/status` will message), so a brief toggle loses no history.
-- New wizard options on the *Backends & tuning* step: **Create Home Assistant entities** (on by default)
-  and **Keep each field's last value on the broker** (`retained`, on by default, passed to the
-  binary's MQTT config), so entities fill in after a Home Assistant restart instead of waiting for the
-  car to send each field again.
-- The image adds `python3-paho-mqtt` for the discovery publisher.
+- **Keep each field's last value on the broker** (`retained`, on by default) is passed to the binary's
+  MQTT config, so entities fill in after a Home Assistant restart.
+
+### Added — controls (the Tesla Fleet integration's commands)
+- The same device gets controls that send signed Fleet API commands through the bundled
+  `tesla-http-proxy` and the virtual key paired in wizard step 17:
+  - buttons: wake up, flash lights, honk horn, keyless driving, play fart, Homelink
+  - switches: sentry mode, charge, defrost, auto seat climate left and right, auto steering wheel heater
+  - locks: doors, charge cable (unlock only, as with the Fleet integration)
+  - covers: windows (vent and close), charge port door, frunk (open only), trunk
+  - climate: on/off, temperature, climate keeper (keep, dog, camp)
+  - numbers: charge limit, charge current
+  - selects: front seat heaters, steering wheel heater
+  - update: install the waiting software update
+  The Fleet integration's media player has no MQTT equivalent in Home Assistant and is not included.
+- A car that is asleep is woken first (wake_up, then up to 45 seconds), as the Fleet integration does.
+  Seat and steering wheel heaters start climate first when it is off.
+- Each command's outcome goes to `<topic_base>/<VIN>/cmd_result` and the **Last command** sensor, so a
+  refusal (asleep, already on, missing scope) shows in Home Assistant.
+- The Tesla login now asks for `vehicle_cmds` and `vehicle_charging_cmds`. A login from an earlier
+  version lacks them: enable **Vehicle Commands** and **Vehicle Charging Management** for your app on
+  developer.tesla.com, then log in again in the wizard's Tesla login step. Until then commands answer
+  "not allowed (HTTP 403)"; telemetry is unaffected.
+- New fields requested for the controls' state: `SeatHeaterLeft`, `SeatHeaterRight`,
+  `AutoSeatClimateLeft`, `AutoSeatClimateRight`, `HvacSteeringWheelHeatLevel`,
+  `HvacSteeringWheelHeatAuto`. The roster change re-sends `fleet_telemetry_config` once after the update.
+- Wizard (*Backends & tuning*): **Create Home Assistant entities**, **Add controls in Home Assistant**
+  and **Keep each field's last value on the broker**, all on by default. Anyone who can publish to your
+  MQTT broker can send these commands, so keep the broker's login required (the Mosquitto add-on's
+  default).
+- The image adds `python3-paho-mqtt`.
 
 ## 1.0.43
 

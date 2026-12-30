@@ -494,6 +494,14 @@ TELEMETRY_FIELDS = {
     "DiMotorCurrentR": {"interval_seconds": 60, "minimum_delta": 1, "resend_interval_seconds": 600},
     "DiTorqueActualF": {"interval_seconds": 30, "minimum_delta": 5, "resend_interval_seconds": 600},
     "DiTorqueActualR": {"interval_seconds": 30, "minimum_delta": 5, "resend_interval_seconds": 600},
+    # State for the Home Assistant controls (seat and wheel heaters, auto seat climate). Tesla sends a
+    # field only when it changes, so a parked car with the heaters off stays quiet.
+    "SeatHeaterLeft":             {"interval_seconds": 30},
+    "SeatHeaterRight":            {"interval_seconds": 30},
+    "AutoSeatClimateLeft":        {"interval_seconds": 60},
+    "AutoSeatClimateRight":       {"interval_seconds": 60},
+    "HvacSteeringWheelHeatLevel": {"interval_seconds": 30},
+    "HvacSteeringWheelHeatAuto":  {"interval_seconds": 60},
 }
 
 
@@ -520,7 +528,9 @@ FIELD_GROUPS = {
     **{k: "Climate" for k in (
         "InsideTemp", "OutsideTemp", "HvacACEnabled", "HvacPower", "HvacFanStatus",
         "HvacLeftTemperatureRequest", "HvacRightTemperatureRequest", "ClimateKeeperMode",
-        "CabinOverheatProtectionMode", "PreconditioningEnabled", "DefrostMode", "RearDefrostEnabled")},
+        "CabinOverheatProtectionMode", "PreconditioningEnabled", "DefrostMode", "RearDefrostEnabled",
+        "SeatHeaterLeft", "SeatHeaterRight", "AutoSeatClimateLeft", "AutoSeatClimateRight",
+        "HvacSteeringWheelHeatLevel", "HvacSteeringWheelHeatAuto")},
     **{k: "Body & Security" for k in (
         "Locked", "SentryMode", "DoorState", "FdWindow", "FpWindow", "RdWindow", "RpWindow", "VehicleName",
         "RemoteStartActive", "AccessoryRail")},

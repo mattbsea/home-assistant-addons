@@ -93,9 +93,12 @@ At least one backend is always active; if none are selected the Logger is used.
   so keep it on if you want those.
 - **MQTT** — leave the broker blank to auto-discover the Home Assistant Mosquitto broker. With
   **Create Home Assistant entities** on (the default), the add-on also publishes MQTT discovery, and
-  Home Assistant creates a "<car name> Telemetry" device with a sensor, binary sensor or tracker for
-  each requested field (entity IDs start with `tesla_telemetry_`). These are read-only: commands such
-  as lock, climate or charge limit still need the Tesla Fleet integration (or Teslemetry).
+  Home Assistant creates a device named after your car with a sensor, binary sensor or tracker for each
+  requested field (entity IDs `<car name>_telemetry_<field>`). With **Add controls in Home Assistant**
+  on, the device also gets the Tesla Fleet integration's controls (lock, climate, charging, trunks,
+  heaters, sentry, Homelink, software update). Controls need the `vehicle_cmds` and
+  `vehicle_charging_cmds` scopes: enable them for your app on developer.tesla.com and log in again in
+  the Tesla login step. The **Last command** sensor shows each command's outcome.
 - **Google Pub/Sub** — paste the service-account JSON (stored at `/data/gcp-credentials.json`,
   mode 600). The account needs **Pub/Sub Editor** (`roles/pubsub.editor`); topics
   (`<namespace>_V`, `<namespace>_connectivity`, …) are auto-created on startup.

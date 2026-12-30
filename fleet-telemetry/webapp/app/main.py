@@ -315,8 +315,20 @@ def main():
     start_prime(registry, cfg_path, fleet_log=fleet_log)
     # Home Assistant MQTT discovery for the binary's MQTT topics (only acts when the MQTT backend is
     # on and backends.mqtt.ha_discovery is not false; reads the config file live).
+    # Controls: Home Assistant command topics -> signed Fleet-API commands via tesla-http-proxy.
+    from app.control import commands as commands_mod
+    from app.control import tesla as tesla_mod
+
+    def _cmd_creds():
+        c = cfgmod.load(cfg_path).get("tesla", {})
+        return (c.get("client_id", ""), _load_refresh_token() or c.get("shim_refresh_token", ""),
+                tesla_mod.fleet_host(c.get("region", "na")))
+    cmd_client = commands_mod.CommandClient(
+        _cmd_creds, _save_refresh_token, priv,
+        auth_host=os.environ.get("FT_SHIM_AUTH_HOST", "https://auth.tesla.com"),
+        note_call=store.note_fleet_call)
     ha_mqtt.DiscoveryPublisher(
-        store, lambda: cfgmod.load(cfg_path),
+        store, lambda: cfgmod.load(cfg_path), commands=cmd_client,
         roster_fn=ha_mqtt.roster_from_shim_state(os.environ.get("FT_SHIM_STATE", "/data/shim-state.json")),
     ).start()
     asyncio.run(run(store, shim_app=shim_app, ingress_app=ingress_app, pubkey_app=pubkey_app,

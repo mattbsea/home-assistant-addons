@@ -44,7 +44,9 @@ def _http_json(method, url, headers=None, data=None, timeout=30):
             return e.code, json.loads(e.read().decode("utf-8"))
         except Exception:
             return e.code, ""
-OAUTH_SCOPES = "openid offline_access vehicle_device_data vehicle_location"
+# vehicle_cmds / vehicle_charging_cmds let the Home Assistant controls send signed commands (1.0.44).
+# A refresh token from an earlier login lacks them until the user logs in again in the wizard.
+OAUTH_SCOPES = "openid offline_access vehicle_device_data vehicle_location vehicle_cmds vehicle_charging_cmds"
 PARTNER_SCOPES = "openid vehicle_device_data vehicle_location"
 FLEET_HOSTS = {
     "na": "https://fleet-api.prd.na.vn.cloud.tesla.com",
