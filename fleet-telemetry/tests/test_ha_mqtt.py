@@ -322,3 +322,31 @@ def test_wake_works_after_restart_from_retained_telemetry():
     assert pub.handle_command(VIN, "wake", "PRESS")["ok"] is True
     assert cmds.calls == [("wake", VIN)]
     assert pub.handle_command("OTHERVIN", "wake", "PRESS")["reason"] == "unknown vehicle"
+
+
+def test_charger_voltage_is_zero_while_unplugged():
+    assert ha_mqtt.effective_charger_voltage(1.65, "DetailedChargeStateDisconnected") == 0
+    assert ha_mqtt.effective_charger_voltage(232.8, "DetailedChargeStateCharging") == 232.8
+    assert ha_mqtt.effective_charger_voltage(1.65, None) == 1.65
+    disc = ha_mqtt.build_discovery(VIN, "DoodleMobile")
+    cv = next(c for c in disc.values() if c.get("default_entity_id") == "sensor.doodlemobile_telemetry_charger_voltage")
+    assert cv["state_topic"] == f"telemetry/{VIN}/eff/ChargerVoltage"
+    assert "eff" not in cv
+
+
+def test_publisher_republishes_effective_charger_voltage():
+    cfg = {"backends": {"mqtt": {"enabled": True, "topic_base": "telemetry"}}}
+    pub, made = _publisher(cfg, FakeStore([VIN]))
+    pub.tick()
+    client = made[0]
+    pub._on_connect(client, None, {}, 0)
+    assert "telemetry/+/v/DetailedChargeState" in client.subscribed
+
+    class Msg:
+        def __init__(self, field, payload):
+            self.topic, self.payload, self.retain = f"telemetry/{VIN}/v/{field}", payload, True
+
+    pub._on_message(client, None, Msg("ChargerVoltage", b"1.65"))
+    assert client.published[-1] == (f"telemetry/{VIN}/eff/ChargerVoltage", "1.65", True)
+    pub._on_message(client, None, Msg("DetailedChargeState", b'"DetailedChargeStateDisconnected"'))
+    assert client.published[-1] == (f"telemetry/{VIN}/eff/ChargerVoltage", "0", True)

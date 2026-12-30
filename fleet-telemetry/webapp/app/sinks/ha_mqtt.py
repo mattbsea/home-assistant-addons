@@ -142,7 +142,7 @@ ENTITIES = {
     "ACChargingEnergyIn": _s("AC charging energy in", "kWh", "energy", "total_increasing"),
     "DCChargingEnergyIn": _s("DC charging energy in", "kWh", "energy", "total_increasing"),
     "ChargeAmps":       _s("Charge current", "A", "current"),
-    "ChargerVoltage":   _s("Charger voltage", "V", "voltage"),
+    "ChargerVoltage":   _s("Charger voltage", "V", "voltage", eff=True),
     "ChargeRateMilePerHour": _s("Charge rate", "mph", "speed", icon="mdi:speedometer"),
     "ChargerPhases":    _s("Charger phases", **DIAG),
     "ChargeLimitSoc":   _s("Charge limit", "%", "battery", sc=None),
@@ -274,8 +274,8 @@ def build_discovery(vin, name, *, topic_base="telemetry",
         if roster is not None and field not in roster:
             continue
         comp = spec["component"]
-        cfg = {k: v for k, v in spec.items() if k not in ("component", "field")}
-        topic = f"{topic_base}/{vin}/v/{field}"
+        cfg = {k: v for k, v in spec.items() if k not in ("component", "field", "eff")}
+        topic = f"{topic_base}/{vin}/{'eff' if spec.get('eff') else 'v'}/{field}"
         if comp == "device_tracker":
             cfg["json_attributes_topic"] = topic
             cfg["source_type"] = "gps"
@@ -320,6 +320,22 @@ def effective_heat(level, hvac):
         return None
     off = isinstance(hvac, str) and fields.strip_state(hvac) in ("Off", "HvacPowerStateOff")
     return 0 if off else level
+
+
+def effective_charger_voltage(volts, charge_state):
+    """Charger voltage as it really is. Unplugged, the charge port's sensor rests at a volt or two
+    and the car sends that; report 0 while the charge state is Disconnected."""
+    if volts is None:
+        return None
+    unplugged = isinstance(charge_state, str) and fields.strip_state(charge_state) in (
+        "Disconnected", "DetailedChargeStateDisconnected")
+    return 0 if unplugged else volts
+
+
+# field -> (field it depends on, function(value, dependency value)); republished under eff/
+DERIVED = {**{f: ("HvacPower", effective_heat) for f in HEATER_FIELDS},
+           "ChargerVoltage": ("DetailedChargeState", effective_charger_voltage)}
+WATCHED = tuple(sorted(set(DERIVED) | {dep for dep, _fn in DERIVED.values()}))
 
 
 def software_payload(snapshot):
@@ -426,7 +442,7 @@ class DiscoveryPublisher:
         client.publish(self._status_topic, "online", qos=1, retain=True)
         client.subscribe(f"{self._prefix}/status")
         client.subscribe(f"{self._topic_base}/+/cmd/+")
-        for f in ("HvacPower",) + HEATER_FIELDS:
+        for f in WATCHED:
             client.subscribe(f"{self._topic_base}/+/v/{f}")
         self.log("[ha-mqtt] connected; discovery will be (re)published")
 
@@ -452,8 +468,8 @@ class DiscoveryPublisher:
             self._cmd_queue.put((parts[base_len], parts[base_len + 2], payload))
 
     def _on_heat_field(self, vin, field, payload):
-        """Cache HvacPower and the heater levels, and republish each heater's effective level."""
-        if field != "HvacPower" and field not in HEATER_FIELDS:
+        """Cache the watched fields and republish each derived field's effective value under eff/."""
+        if field not in WATCHED:
             return
         try:
             raw = payload.decode("utf-8", "replace") if isinstance(payload, bytes) else str(payload)
@@ -465,10 +481,10 @@ class DiscoveryPublisher:
             cache[field] = value
             sent = self._heat_sent.setdefault(vin, {})
             out = []
-            for f in HEATER_FIELDS:
+            for f, (dep, fn) in DERIVED.items():
                 if f not in cache:
                     continue
-                eff = json.dumps(effective_heat(cache[f], cache.get("HvacPower")))
+                eff = json.dumps(fn(cache[f], cache.get(dep)))
                 if sent.get(f) != eff:
                     sent[f] = eff
                     out.append((f, eff))

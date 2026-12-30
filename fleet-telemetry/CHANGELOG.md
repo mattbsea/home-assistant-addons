@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.48
+
+### Changed — charger voltage reads 0 while unplugged
+- Unplugged, the car's charge port sensor rests at a volt or two and the car sends that. The
+  add-on now republishes charger voltage under `<topic_base>/<VIN>/eff/ChargerVoltage` as 0 while
+  the charge state is Disconnected, and the Charger voltage sensor reads from there.
+
 ## 1.0.47
 
 ### Fixed — controls refused with "unknown vehicle" after an add-on restart
