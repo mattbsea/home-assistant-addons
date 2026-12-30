@@ -23,7 +23,8 @@ from app import reclog
 from app import sdtrack
 from app import state
 from app.control import monitor, prime
-from app.sinks import shim_rest, stream
+from app.control import config as cfgmod
+from app.sinks import ha_mqtt, shim_rest, stream
 from app.web import wizard
 
 PUBKEY_WELL_KNOWN = "/.well-known/appspecific/com.tesla.3p.public-key.pem"
@@ -312,6 +313,12 @@ def main():
     if fl_path:
         fleet_log = reclog.RecordLog(fl_path)
     start_prime(registry, cfg_path, fleet_log=fleet_log)
+    # Home Assistant MQTT discovery for the binary's MQTT topics (only acts when the MQTT backend is
+    # on and backends.mqtt.ha_discovery is not false; reads the config file live).
+    ha_mqtt.DiscoveryPublisher(
+        store, lambda: cfgmod.load(cfg_path),
+        roster_fn=ha_mqtt.roster_from_shim_state(os.environ.get("FT_SHIM_STATE", "/data/shim-state.json")),
+    ).start()
     asyncio.run(run(store, shim_app=shim_app, ingress_app=ingress_app, pubkey_app=pubkey_app,
                     shim_port=int(os.environ.get("FT_SHIM_PORT", "8085")),
                     ws_port=int(os.environ.get("FT_WS_PORT", "8081")),

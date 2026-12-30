@@ -28,7 +28,9 @@ CONFIG_DEFAULTS = {
     "backends": {
         "logger": True,
         "mqtt": {"enabled": False, "broker": "", "client_id": "fleet-telemetry",
-                 "topic_base": "telemetry", "qos": 1, "username": "", "password": ""},
+                 "topic_base": "telemetry", "qos": 1, "username": "", "password": "",
+                 "retained": True, "ha_discovery": True, "discovery_prefix": "homeassistant",
+                 "entity_prefix": "tesla_telemetry"},
         "pubsub": {"enabled": False, "gcp_project_id": "", "service_account_json": ""},
     },
     "teslamate": {"bridge_enabled": False, "bridge_url": ""},

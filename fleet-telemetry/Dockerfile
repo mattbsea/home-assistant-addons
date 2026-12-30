@@ -61,6 +61,7 @@ RUN apt-get update \
         python3-websockets \
         python3-starlette \
         python3-uvicorn \
+        python3-paho-mqtt \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=upstream /fleet-telemetry /usr/local/bin/fleet-telemetry

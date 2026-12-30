@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.0.44
+
+### Added — Home Assistant entities over MQTT (discovery)
+- With the MQTT backend on, the add-on now publishes Home Assistant MQTT discovery for every field in
+  the requested roster, so Home Assistant creates a **"<car name> Telemetry"** device on its own: over 100
+  sensors, binary sensors and two GPS device trackers (location and destination), plus a
+  **Telemetry connected** sensor from the connectivity topic. The entities read the binary's own topics
+  (`<topic_base>/<VIN>/v/<Field>`); nothing is republished. Entity IDs start with `tesla_telemetry_`
+  (`backends.mqtt.entity_prefix`), so they never collide with the Tesla Fleet integration's.
+- Units are the car's own (miles, mph, °C, bar, kWh, kW) with a device class, so Home Assistant shows
+  them in your unit system. Enum values lose Tesla's prefix (`DetailedChargeStateCharging` → `Charging`).
+  `DoorState` becomes six binary sensors (four doors, frunk, trunk).
+- Discovery is re-sent after a broker reconnect and when Home Assistant restarts
+  (`homeassistant/status` → `online`). A field removed in the field editor has its entity removed.
+  Turning MQTT off leaves the entities in place (shown unavailable through the add-on's
+  `<topic_base>/_addon/status` will message), so a brief toggle loses no history.
+- New wizard options on the *Backends & tuning* step: **Create Home Assistant entities** (on by default)
+  and **Keep each field's last value on the broker** (`retained`, on by default, passed to the
+  binary's MQTT config), so entities fill in after a Home Assistant restart instead of waiting for the
+  car to send each field again.
+- The image adds `python3-paho-mqtt` for the discovery publisher.
+
 ## 1.0.43
 
 ### Added — self-driving software version and the 2-motor drive-unit fields

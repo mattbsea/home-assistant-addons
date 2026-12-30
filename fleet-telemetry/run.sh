@@ -126,7 +126,8 @@ generate_config() {
                 { broker: (if $mqtt_broker != "" then $mqtt_broker else ($c.backends.mqtt.broker // "") end),
                   client_id: ($c.backends.mqtt.client_id // "fleet-telemetry"),
                   topic_base: ($c.backends.mqtt.topic_base // "telemetry"),
-                  qos: ($c.backends.mqtt.qos // 1) }
+                  qos: ($c.backends.mqtt.qos // 1),
+                  retained: (if ($c.backends.mqtt | has("retained")) then $c.backends.mqtt.retained else true end) }
                 + (if $mqtt_user != "" then { username: $mqtt_user, password: $mqtt_pass }
                    elif (($c.backends.mqtt.username // "")|length) > 0 then { username: $c.backends.mqtt.username, password: ($c.backends.mqtt.password // "") }
                    else {} end)

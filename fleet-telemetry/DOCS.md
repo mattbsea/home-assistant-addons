@@ -91,7 +91,11 @@ At least one backend is always active; if none are selected the Logger is used.
 
 - **Logger** — records serialized to the add-on log. Powers the dashboard and the TeslaMate shim,
   so keep it on if you want those.
-- **MQTT** — leave the broker blank to auto-discover the Home Assistant Mosquitto broker.
+- **MQTT** — leave the broker blank to auto-discover the Home Assistant Mosquitto broker. With
+  **Create Home Assistant entities** on (the default), the add-on also publishes MQTT discovery, and
+  Home Assistant creates a "<car name> Telemetry" device with a sensor, binary sensor or tracker for
+  each requested field (entity IDs start with `tesla_telemetry_`). These are read-only: commands such
+  as lock, climate or charge limit still need the Tesla Fleet integration (or Teslemetry).
 - **Google Pub/Sub** — paste the service-account JSON (stored at `/data/gcp-credentials.json`,
   mode 600). The account needs **Pub/Sub Editor** (`roles/pubsub.editor`); topics
   (`<namespace>_V`, `<namespace>_connectivity`, …) are auto-created on startup.

@@ -399,6 +399,8 @@ function renderStep12(){
   ${mq?`<div style="margin:6px 0 6px 24px">
     <label class="flbl">Broker (blank = auto-discover HA broker)</label><input type="text" style="width:100%" value="${esc(gc("backends.mqtt.broker",""))}" onchange="saveField('backends.mqtt.broker',this.value.trim())">
     <label class="flbl">Topic base</label><input type="text" style="width:100%" value="${esc(gc("backends.mqtt.topic_base","telemetry"))}" onchange="saveField('backends.mqtt.topic_base',this.value.trim())">
+    <label class="ck"><input type="checkbox" ${gc("backends.mqtt.ha_discovery",true)?"checked":""} onchange="saveField('backends.mqtt.ha_discovery',this.checked)"> Create Home Assistant entities (MQTT discovery)</label>
+    <label class="ck"><input type="checkbox" ${gc("backends.mqtt.retained",true)?"checked":""} onchange="saveField('backends.mqtt.retained',this.checked)"> Keep each field's last value on the broker (retained), so entities fill in after a restart</label>
   </div>`:""}
   <label class="ck"><input type="checkbox" ${ps?"checked":""} onchange="saveField('backends.pubsub.enabled',this.checked);render()"> Google Pub/Sub</label>
   ${ps?`<div style="margin:6px 0 6px 24px">
