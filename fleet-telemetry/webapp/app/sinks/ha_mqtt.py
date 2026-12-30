@@ -60,10 +60,21 @@ LOCATION_ATTRS = ("{{ {'latitude': value_json.latitude, 'longitude': value_json.
 # field whose topic the entity reads; it defaults to the key. Units are what the car sends (Tesla
 # reports distance in miles, speed in mph, temperatures in °C, tire pressure in bar); Home Assistant
 # converts them to the user's unit system because each has a device_class.
+# Decimals Home Assistant shows, by unit (it applies them after converting to the user's units).
+PRECISION = {"%": 0, "mi": 1, "mph": 0, "°C": 1, "bar": 1, "kWh": 1, "kW": 1, "V": 0, "A": 0,
+             "h": 1, "min": 0, "°": 0, "m": 0, "N·m": 0}
+
+
+def _flush_print(msg):
+    print(msg, flush=True)
+
+
 def _s(name, unit=None, dc=None, sc="measurement", tpl=NUM, **kw):
     d = {"component": "sensor", "name": name, "value_template": tpl}
     if unit:
         d["unit_of_measurement"] = unit
+        if unit in PRECISION:
+            d["suggested_display_precision"] = PRECISION[unit]
     if dc:
         d["device_class"] = dc
     if sc:
@@ -93,7 +104,8 @@ ENTITIES = {
     "VehicleSpeed":     _s("Speed", "mph", "speed"),
     "GpsHeading":       _s("Heading", "°", icon="mdi:compass"),
     "Gear":             _txt("Gear", enum_tpl("ShiftState"), icon="mdi:car-shift-pattern"),
-    "Odometer":         _s("Odometer", "mi", "distance", "total_increasing"),
+    "Odometer":         _s("Odometer", "mi", "distance", "total_increasing",
+                           suggested_display_precision=0),
     "GpsAccuracyMeters": _s("GPS accuracy", "m", "distance", **DIAG),
     "GradeEstimatePercent": _s("Road grade", "%", icon="mdi:slope-uphill"),
     "CruiseSetSpeed":   _s("Cruise set speed", "mph", "speed"),
@@ -103,7 +115,7 @@ ENTITIES = {
     "SelfDrivingSoftwareVersion": _txt("Self-driving software version", **DIAG),
     "AutomaticEmergencyBrakingState": _txt("Emergency braking state",
                                            enum_tpl("AutomaticEmergencyBrakingState"), **DIAG),
-    "RollingResistanceCoefficient": _s("Rolling resistance coefficient", **DIAG),
+    "RollingResistanceCoefficient": _s("Rolling resistance coefficient", suggested_display_precision=4, **DIAG),
     "DiStatorTempF":    _s("Front stator temperature", "°C", "temperature", **DIAG),
     "DiStatorTempR":    _s("Rear stator temperature", "°C", "temperature", **DIAG),
     "DiHeatsinkTF":     _s("Front heatsink temperature", "°C", "temperature", **DIAG),
@@ -297,6 +309,19 @@ def build_discovery(vin, name, *, topic_base="telemetry",
     return out
 
 
+def software_payload(snapshot):
+    """{installed_version, latest_version} for the update entity, or None before the car reports its
+    version. With no update waiting, latest equals installed (Home Assistant shows "up to date")."""
+    def first(v):
+        s = fields.strip_state(v) if isinstance(v, str) else None
+        return s.split()[0] if s and s.split() else None
+    installed = first(snapshot.get("Version"))
+    if not installed:
+        return None
+    return {"installed_version": installed,
+            "latest_version": first(snapshot.get("SoftwareUpdateVersion")) or installed}
+
+
 def removed_topics(previous, current):
     """Discovery topics announced before but not now (a field was dropped from the roster)."""
     return sorted(set(previous) - set(current))
@@ -349,7 +374,7 @@ class DiscoveryPublisher:
     turned off it disconnects; it leaves retained configs in place so a brief toggle does not
     delete entities and their history."""
 
-    def __init__(self, store, load_config, *, client_factory=None, interval=60, log=print,
+    def __init__(self, store, load_config, *, client_factory=None, interval=60, log=_flush_print,
                  discover=supervisor_mqtt, roster_fn=None, commands=None, clock=time.time):
         self.store = store
         self.load_config = load_config
@@ -366,6 +391,7 @@ class DiscoveryPublisher:
         self.commands = commands      # app.control.commands.CommandClient, or None (no controls)
         self.clock = clock
         self._first_seen = {}         # vin -> epoch first seen without a name
+        self._software = {}           # vin -> last published software payload
         self._cmd_queue = queue.Queue()
         self._controls_on = False
         self._topic_base = "telemetry"
@@ -380,6 +406,7 @@ class DiscoveryPublisher:
             return
         with self._lock:
             self._announced.clear()            # republish everything after any (re)connect
+            self._software.clear()
         client.publish(self._status_topic, "online", qos=1, retain=True)
         client.subscribe(f"{self._prefix}/status")
         client.subscribe(f"{self._topic_base}/+/cmd/+")
@@ -483,6 +510,11 @@ class DiscoveryPublisher:
             disc = build_discovery(vin, name, topic_base=topic_base,
                                    discovery_prefix=self._prefix, entity_prefix=entity_prefix,
                                    roster=roster, controls=self._controls_on)
+            if self._controls_on:
+                sw = software_payload(self.store.snapshot(vin))
+                if sw is not None and self._software.get(vin) != sw:
+                    self._client.publish(f"{topic_base}/{vin}/software", json.dumps(sw), qos=1, retain=True)
+                    self._software[vin] = sw
             payloads = {t: json.dumps(c, sort_keys=True) for t, c in disc.items()}
             with self._lock:
                 prev = self._announced.get(vin)

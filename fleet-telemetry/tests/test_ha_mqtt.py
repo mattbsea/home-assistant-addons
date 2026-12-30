@@ -224,3 +224,33 @@ def test_renaming_the_car_reannounces_with_the_new_device_name():
     pub.tick()
     names = {json.loads(p)["device"]["name"] for t, p, _r in client.published if t.endswith("/config")}
     assert names == {"New Name"}
+
+
+def test_display_precision_by_unit():
+    disc = ha_mqtt.build_discovery(VIN, "Car", controls=False)
+    node = "ft_7saygdee3pf000000"
+    assert disc[f"homeassistant/sensor/{node}/battery_level/config"]["suggested_display_precision"] == 0
+    assert disc[f"homeassistant/sensor/{node}/odometer/config"]["suggested_display_precision"] == 0
+    assert disc[f"homeassistant/sensor/{node}/inside_temp/config"]["suggested_display_precision"] == 1
+
+
+def test_software_payload():
+    assert ha_mqtt.software_payload({}) is None
+    assert ha_mqtt.software_payload({"Version": "2026.44.25.15 abc123", "SoftwareUpdateVersion": ""}) == \
+        {"installed_version": "2026.44.25.15", "latest_version": "2026.44.25.15"}
+    assert ha_mqtt.software_payload({"Version": "2026.44.25.15 abc", "SoftwareUpdateVersion": "2026.50.1"}) == \
+        {"installed_version": "2026.44.25.15", "latest_version": "2026.50.1"}
+
+
+def test_software_topic_published_once_per_change():
+    store = FakeStore([VIN], snap={"VehicleName": "Car", "Version": "2026.44.25.15 abc"})
+    pub, made = _publisher({"backends": {"mqtt": {"enabled": True}}}, store, commands=object())
+    pub.tick()
+    client = made[0]
+    pub._on_connect(client, None, {}, 0)
+    pub.tick()
+    sw = [p for t, p, _r in client.published if t == f"telemetry/{VIN}/software"]
+    assert [json.loads(p) for p in sw] == [{"installed_version": "2026.44.25.15", "latest_version": "2026.44.25.15"}]
+    client.published.clear()
+    pub.tick()
+    assert not [t for t, _p, _r in client.published if t.endswith("/software")]

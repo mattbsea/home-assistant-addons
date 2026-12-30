@@ -241,9 +241,7 @@ CONTROLS = {
                                 "value_template": "{{ {0: 'off', 1: 'low', 3: 'high'}.get(value_json | int(-1)) }}",
                                 "handler": h_wheel_heater},
     # software update
-    "update":          {"component": "update", "name": "Software update", "state": "Version",
-                        "value_template": "{{ (value_json | string).split(' ')[0] }}",
-                        "handler": h_install},
+    "update":          {"component": "update", "name": "Software update", "handler": h_install},
 }
 
 CLIMATE_HANDLERS = {"climate_mode": h_climate_mode, "climate_temperature": h_climate_temp,
@@ -252,7 +250,7 @@ CLIMATE_HANDLERS = {"climate_mode": h_climate_mode, "climate_temperature": h_cli
 # Telemetry fields the controls read their state from (added to the requested roster).
 STATE_FIELDS = sorted({s["state"] for s in CONTROLS.values() if s.get("state")} |
                       {"HvacPower", "HvacLeftTemperatureRequest", "InsideTemp", "ClimateKeeperMode",
-                       "SoftwareUpdateVersion"})
+                       "Version", "SoftwareUpdateVersion"})
 
 
 def handler_for(key):
@@ -292,9 +290,9 @@ def build_controls(vin, *, topic_base, node, dev, avail, discovery_prefix, entit
             })
         elif comp == "update":
             cfg.update({
-                "state_topic": f"{v}/Version",
-                "latest_version_topic": f"{v}/SoftwareUpdateVersion",
-                "latest_version_template": "{{ (value_json | string).split(' ')[0] }}",
+                # The add-on publishes {installed_version, latest_version} here (see ha_mqtt), so
+                # "no update waiting" reads as up to date instead of unknown.
+                "state_topic": f"{topic_base}/{vin}/software",
                 "command_topic": f"{cmd}/{key}",
                 "payload_install": "install",
             })

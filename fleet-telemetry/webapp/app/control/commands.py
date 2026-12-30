@@ -77,7 +77,7 @@ class CommandClient:
 
     def __init__(self, creds, save_refresh_token, private_key_file, *,
                  proxy_bin="/usr/local/bin/tesla-http-proxy", auth_host="https://auth.tesla.com",
-                 request=_json_request, post_form=_post_form, sleep=time.sleep, log=print,
+                 request=_json_request, post_form=_post_form, sleep=time.sleep, log=lambda m: print(m, flush=True),
                  note_call=None):
         self.creds = creds                    # () -> (client_id, refresh_token, fleet_host)
         self.save_refresh_token = save_refresh_token

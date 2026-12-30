@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.45
+
+### Fixed — Home Assistant display details
+- Numeric sensors now set `suggested_display_precision` by unit (battery 0 decimals, distance 1,
+  odometer 0, temperatures 1, tire pressure 1, energy and power 1), so a battery level no longer
+  shows as 65.37142857. Home Assistant applies it after converting to your units; you can still
+  change it per entity.
+- The **Software update** entity read *unknown* when no update was waiting, because the car sends no
+  pending version. The add-on now publishes `{installed_version, latest_version}` to
+  `<topic_base>/<VIN>/software` from the car's `Version` and `SoftwareUpdateVersion`, with latest equal
+  to installed when nothing is waiting, so it shows *up to date*.
+- The discovery and command log lines (`[ha-mqtt]`, `[commands]`) are flushed, so they show in the
+  add-on log.
+
 ## 1.0.44
 
 ### Added — Home Assistant entities over MQTT (discovery)
