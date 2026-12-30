@@ -476,13 +476,21 @@ class DiscoveryPublisher:
             for f, eff in out:
                 self._client.publish(f"{self._topic_base}/{vin}/eff/{f}", eff, qos=1, retain=True)
 
+    def known_vins(self):
+        """Vehicles commands may be sent to: the ones streaming now, plus any the broker still holds
+        retained telemetry for. After an add-on restart the store is empty until the car reconnects,
+        and a sleeping car only reconnects once woken, so Wake must work from the retained data."""
+        with self._lock:
+            retained = set(self._heat) | set(self._announced)
+        return set(self.store.vins()) | retained
+
     # commands -----------------------------------------------------------------------------------
     def handle_command(self, vin, key, payload):
         """Run one Home Assistant command; returns the result dict that is published."""
         result = {"command": key, "ok": False, "reason": "", "at": int(self.clock())}
         if not self._controls_on or self.commands is None:
             result["reason"] = "controls are turned off in the add-on"
-        elif vin not in self.store.vins():
+        elif vin not in self.known_vins():
             result["reason"] = "unknown vehicle"
         else:
             handler = ha_controls.handler_for(key)

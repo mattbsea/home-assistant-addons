@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.47
+
+### Fixed — controls refused with "unknown vehicle" after an add-on restart
+- After a restart the add-on only knew the car once it streamed again, so every control, Wake
+  included, was refused until then, and a sleeping car never reconnects on its own. Controls now
+  also accept a car the MQTT broker still holds retained telemetry for, so Wake works right after
+  a restart.
+
 ## 1.0.46
 
 ### Fixed — seat and steering wheel heaters showed on while climate was off

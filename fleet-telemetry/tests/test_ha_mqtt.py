@@ -296,3 +296,29 @@ def test_publisher_republishes_effective_heater_levels():
     assert len(client.published) == n                    # unchanged -> not republished
     pub._on_message(client, None, Msg("HvacPower", b'"HvacPowerStateOn"'))
     assert client.published[-1] == (f"telemetry/{VIN}/eff/SeatHeaterLeft", "2", True)
+
+
+def test_wake_works_after_restart_from_retained_telemetry():
+    class Cmds:
+        def __init__(self):
+            self.calls = []
+
+        def wake(self, vin):
+            self.calls.append(("wake", vin))
+            return True, ""
+
+    cfg = {"backends": {"mqtt": {"enabled": True, "topic_base": "telemetry"}}}
+    cmds = Cmds()
+    pub, made = _publisher(cfg, FakeStore([]), commands=cmds)   # store empty: just restarted
+    pub.tick()
+    client = made[0]
+    pub._on_connect(client, None, {}, 0)
+    pub.tick()
+    assert pub.handle_command(VIN, "wake", "PRESS")["reason"] == "unknown vehicle"
+
+    class Msg:
+        topic, payload, retain = f"telemetry/{VIN}/v/HvacPower", b'"HvacPowerStateOff"', True
+    pub._on_message(client, None, Msg())                    # retained data from before the restart
+    assert pub.handle_command(VIN, "wake", "PRESS")["ok"] is True
+    assert cmds.calls == [("wake", VIN)]
+    assert pub.handle_command("OTHERVIN", "wake", "PRESS")["reason"] == "unknown vehicle"
