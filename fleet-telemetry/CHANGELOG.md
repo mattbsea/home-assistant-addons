@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.46
+
+### Fixed — seat and steering wheel heaters showed on while climate was off
+- The car keeps reporting the last chosen heat level after climate turns off, but the heaters only
+  run with climate on. The add-on now republishes an effective level under
+  `<topic_base>/<VIN>/eff/<field>` (0 while climate is off), and the seat heater and steering
+  wheel heater selects read from there, so they show "off" when nothing is heating.
+
 ## 1.0.45
 
 ### Fixed — Home Assistant display details

@@ -141,7 +141,7 @@ def test_publisher_announces_once_after_connect_and_again_after_ha_restart():
     assert client.kw["will"] == ("telemetry/_addon/status", "offline")
     pub._on_connect(client, None, {}, 0)         # broker accepted
     assert ("telemetry/_addon/status", "online", True) in client.published
-    assert client.subscribed == ["homeassistant/status", "telemetry/+/cmd/+"]
+    assert client.subscribed[:2] == ["homeassistant/status", "telemetry/+/cmd/+"]
     client.published.clear()
     pub.tick()
     configs = [p for p in client.published if p[0].endswith("/config")]
@@ -254,3 +254,45 @@ def test_software_topic_published_once_per_change():
     client.published.clear()
     pub.tick()
     assert not [t for t, _p, _r in client.published if t.endswith("/software")]
+
+
+def test_effective_heat_is_off_while_climate_is_off():
+    assert ha_mqtt.effective_heat(2, "HvacPowerStateOff") == 0
+    assert ha_mqtt.effective_heat(2, "HvacPowerStateOn") == 2
+    assert ha_mqtt.effective_heat(2, None) == 2           # climate state not known yet
+    assert ha_mqtt.effective_heat(None, "HvacPowerStateOff") is None
+
+
+def test_heater_selects_follow_the_effective_level():
+    disc = ha_mqtt.build_discovery(VIN, "DoodleMobile")
+    sel = {json.dumps(c["default_entity_id"]): c for c in disc.values() if c.get("default_entity_id", "").startswith("select.")}
+    left = next(c for c in disc.values() if c.get("default_entity_id") == "select.doodlemobile_telemetry_seat_heater_front_left")
+    wheel = next(c for c in disc.values() if c.get("default_entity_id") == "select.doodlemobile_telemetry_steering_wheel_heater")
+    assert left["state_topic"] == f"telemetry/{VIN}/eff/SeatHeaterLeft"
+    assert wheel["state_topic"] == f"telemetry/{VIN}/eff/HvacSteeringWheelHeatLevel"
+    assert "heater" not in left
+    assert sel
+
+
+def test_publisher_republishes_effective_heater_levels():
+    cfg = {"backends": {"mqtt": {"enabled": True, "topic_base": "telemetry"}}}
+    pub, made = _publisher(cfg, FakeStore([VIN]))
+    pub.tick()
+    client = made[0]
+    pub._on_connect(client, None, {}, 0)
+    assert f"telemetry/+/v/SeatHeaterLeft" in client.subscribed
+    client.published.clear()
+
+    class Msg:
+        def __init__(self, field, payload, retain=True):
+            self.topic, self.payload, self.retain = f"telemetry/{VIN}/v/{field}", payload, retain
+
+    pub._on_message(client, None, Msg("SeatHeaterLeft", b"2"))
+    assert client.published[-1] == (f"telemetry/{VIN}/eff/SeatHeaterLeft", "2", True)
+    pub._on_message(client, None, Msg("HvacPower", b'"HvacPowerStateOff"'))
+    assert client.published[-1] == (f"telemetry/{VIN}/eff/SeatHeaterLeft", "0", True)
+    n = len(client.published)
+    pub._on_message(client, None, Msg("HvacPower", b'"HvacPowerStateOff"'))
+    assert len(client.published) == n                    # unchanged -> not republished
+    pub._on_message(client, None, Msg("HvacPower", b'"HvacPowerStateOn"'))
+    assert client.published[-1] == (f"telemetry/{VIN}/eff/SeatHeaterLeft", "2", True)

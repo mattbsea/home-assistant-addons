@@ -309,6 +309,19 @@ def build_discovery(vin, name, *, topic_base="telemetry",
     return out
 
 
+HEATER_FIELDS = ("SeatHeaterLeft", "SeatHeaterRight", "HvacSteeringWheelHeatLevel")
+
+
+def effective_heat(level, hvac):
+    """The heat level a seat or wheel heater is really at. The car keeps sending the last chosen
+    level while climate is off, but the heaters only run with climate on, so report 0 then.
+    `level` and `hvac` are the decoded JSON values of the field and of HvacPower (None = unknown)."""
+    if level is None:
+        return None
+    off = isinstance(hvac, str) and fields.strip_state(hvac) in ("Off", "HvacPowerStateOff")
+    return 0 if off else level
+
+
 def software_payload(snapshot):
     """{installed_version, latest_version} for the update entity, or None before the car reports its
     version. With no update waiting, latest equals installed (Home Assistant shows "up to date")."""
@@ -396,6 +409,8 @@ class DiscoveryPublisher:
         self._controls_on = False
         self._topic_base = "telemetry"
         self._worker = None
+        self._heat = {}               # vin -> {field: decoded value} for HvacPower + heater fields
+        self._heat_sent = {}          # vin -> {field: last published effective payload}
 
     # paho callbacks ---------------------------------------------------------------------------
     def _on_connect(self, client, _userdata, _flags, rc, *_):
@@ -407,9 +422,12 @@ class DiscoveryPublisher:
         with self._lock:
             self._announced.clear()            # republish everything after any (re)connect
             self._software.clear()
+            self._heat_sent.clear()
         client.publish(self._status_topic, "online", qos=1, retain=True)
         client.subscribe(f"{self._prefix}/status")
         client.subscribe(f"{self._topic_base}/+/cmd/+")
+        for f in ("HvacPower",) + HEATER_FIELDS:
+            client.subscribe(f"{self._topic_base}/+/v/{f}")
         self.log("[ha-mqtt] connected; discovery will be (re)published")
 
     def _on_disconnect(self, *_a, **_k):
@@ -422,12 +440,41 @@ class DiscoveryPublisher:
             return
         parts = msg.topic.split("/")
         base_len = len(self._topic_base.split("/"))
+        if (len(parts) == base_len + 3 and parts[base_len + 1] == "v"
+                and "/".join(parts[:base_len]) == self._topic_base):
+            self._on_heat_field(parts[base_len], parts[base_len + 2], msg.payload)
+            return
         if (len(parts) == base_len + 3 and parts[base_len + 1] == "cmd"
                 and "/".join(parts[:base_len]) == self._topic_base):
             if getattr(msg, "retain", False):
                 return                         # never replay a stale retained command
             payload = msg.payload.decode("utf-8", "replace") if isinstance(msg.payload, bytes) else str(msg.payload)
             self._cmd_queue.put((parts[base_len], parts[base_len + 2], payload))
+
+    def _on_heat_field(self, vin, field, payload):
+        """Cache HvacPower and the heater levels, and republish each heater's effective level."""
+        if field != "HvacPower" and field not in HEATER_FIELDS:
+            return
+        try:
+            raw = payload.decode("utf-8", "replace") if isinstance(payload, bytes) else str(payload)
+            value = json.loads(raw) if raw else None
+        except ValueError:
+            value = None
+        with self._lock:
+            cache = self._heat.setdefault(vin, {})
+            cache[field] = value
+            sent = self._heat_sent.setdefault(vin, {})
+            out = []
+            for f in HEATER_FIELDS:
+                if f not in cache:
+                    continue
+                eff = json.dumps(effective_heat(cache[f], cache.get("HvacPower")))
+                if sent.get(f) != eff:
+                    sent[f] = eff
+                    out.append((f, eff))
+        if self._client is not None:
+            for f, eff in out:
+                self._client.publish(f"{self._topic_base}/{vin}/eff/{f}", eff, qos=1, retain=True)
 
     # commands -----------------------------------------------------------------------------------
     def handle_command(self, vin, key, payload):

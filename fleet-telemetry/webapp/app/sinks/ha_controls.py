@@ -231,15 +231,15 @@ CONTROLS = {
     "seat_heater_front_left":  {"component": "select", "name": "Seat heater front left",
                                 "options": SEAT_LEVELS, "state": "SeatHeaterLeft",
                                 "value_template": "{{ ['off', 'low', 'medium', 'high'][value_json | int(0)] if (value_json | int(0)) in [0, 1, 2, 3] else none }}",
-                                "handler": h_seat_heater(0)},
+                                "handler": h_seat_heater(0), "heater": True},
     "seat_heater_front_right": {"component": "select", "name": "Seat heater front right",
                                 "options": SEAT_LEVELS, "state": "SeatHeaterRight",
                                 "value_template": "{{ ['off', 'low', 'medium', 'high'][value_json | int(0)] if (value_json | int(0)) in [0, 1, 2, 3] else none }}",
-                                "handler": h_seat_heater(1)},
+                                "handler": h_seat_heater(1), "heater": True},
     "steering_wheel_heater":   {"component": "select", "name": "Steering wheel heater",
                                 "options": list(WHEEL_LEVELS), "state": "HvacSteeringWheelHeatLevel",
                                 "value_template": "{{ {0: 'off', 1: 'low', 3: 'high'}.get(value_json | int(-1)) }}",
-                                "handler": h_wheel_heater},
+                                "handler": h_wheel_heater, "heater": True},
     # software update
     "update":          {"component": "update", "name": "Software update", "handler": h_install},
 }
@@ -268,7 +268,7 @@ def build_controls(vin, *, topic_base, node, dev, avail, discovery_prefix, entit
     cmd = f"{topic_base}/{vin}/cmd"
     for key, spec in CONTROLS.items():
         comp = spec["component"]
-        cfg = {k: val for k, val in spec.items() if k not in ("component", "handler", "state")}
+        cfg = {k: val for k, val in spec.items() if k not in ("component", "handler", "state", "heater")}
         if comp == "climate":
             cfg.update({
                 "modes": ["off", "heat_cool"],
@@ -298,7 +298,11 @@ def build_controls(vin, *, topic_base, node, dev, avail, discovery_prefix, entit
             })
         else:
             cfg["command_topic"] = f"{cmd}/{key}"
-            if spec.get("state"):
+            if spec.get("state") and spec.get("heater"):
+                # The car keeps reporting the last chosen heat level while climate is off; the
+                # add-on republishes an effective level (0 when climate is off) under eff/.
+                cfg["state_topic"] = f"{topic_base}/{vin}/eff/{spec['state']}"
+            elif spec.get("state"):
                 cfg["state_topic"] = f"{v}/{spec['state']}"
             if comp == "lock":
                 cfg.update({"payload_lock": "LOCK", "payload_unlock": "UNLOCK"})
